@@ -1,27 +1,79 @@
 # 英语研习室 · CET Practice
 
-Windows / macOS 本地英语练习工具，支持四六级与考研英语。
+在本机做四级、六级和考研英语真题，从计时作答到错题回听、生词复习都在同一个工作台完成。作答进度、草稿和标记保存到本地 SQLite 数据库。
 
-六级覆盖到最新2026年6月，共 76 套；
+本 README 对应 `codex/cet-workbench-upgrade` 分支。四、六级可做整套与专项训练，考研题库涵盖英语一、英语二和早年统考卷，实际套数以导入的题库为准。
 
-四级从2020年覆盖到最新2026年6月，共 46 套；
+## 打开试卷后怎么用
 
-考研划分为 英一/英二/早年统考，共 46 套；
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| **完整模拟四、六级考试** | 试卷库中打开「全真模考」。四级限时 125 分钟、六级 130 分钟，依次进入写作、听力、阅读与翻译。交卷后开放解析，到点自动交卷。入口需要题目齐全且本机有该卷听力。 |
+| **专练某一个题型** | 在一套卷的「专项测试」中勾选一个或多个题型。普通专项会记录首次查看解析的时间，交卷后可在「练习历史」核对。 |
+| **给专项练习设硬性限时** | 在「专项测试」里勾选「严格模考」并设置分钟数。开考后锁定解析，关闭页面仍会计时。工作台服务在运行时到点自动交卷。 |
+| **控制普通练习节奏** | 在作答页切换「正计时 / 倒计时」。普通倒计时可设置目标用时，到点提醒后可以继续答题。模考切换计时显示时仍按原定截止时间交卷。 |
+| **写草稿、画重点** | 点作答页右下角的「草稿记录」，按本次作答和题型自动保存。选中文字可标成黄、蓝、粉三色，选中一个英文单词可加入「生词本」。 |
+| **回看生词和听力错题** | 在「复习空间」从生词回到原题，或定位关联错题。打开听力错题后，已对齐的句子可单句播放或循环，也可播放整段录音。 |
+| **在纸上作答** | 在试卷库打开「原卷与答题纸」。已配置的原卷可查看或下载，A4 练习答题纸可直接打印或另存为 PDF。 |
 
-在这里祝福大家都可以取到理想的成绩，之后还会持续更新和优化，如果对你有帮助，欢迎点个 star⭐~
-感谢 [Linux Do 社区](https://linux.do/)。
+客观题按题库中的参考答案判分。写作和翻译可对照参考内容自评。
 
-## 下载使用
+## 准备题库和音频
 
-在 [Releases](https://github.com/o-Sakurajimamai-o/cet-practice/releases/latest) 选择系统及版本，无需安装 Python 或 Node.js：
+从原项目的发布页选择对应系统的便携包。Windows 选 `Windows-x64`，Apple 芯片 Mac 选 `macOS-arm64`，Intel Mac 选 `macOS-x86_64`。需要听力时选 `WithAudio`，仅练习题目和看解析可选 `NoAudio`。可先直接运行便携包体验原版。[原项目发布页](https://github.com/o-Sakurajimamai-o/cet-practice/releases/latest) · [Mac 使用说明](docs/MACOS.md)
 
-- Windows 选择 `Windows-x64`；Mac M 系列选择 `macOS-arm64`，Intel 选择 `macOS-x86_64`（macOS 14 及以上）。
-- `WithAudio` 附带四六级听力音频；`NoAudio` 不含音频，保留听力题目、原文和解析。
-- Windows 解压后双击 `CET-Practice.exe`，使用 `Stop.bat` 退出。Mac 解压后将应用拖到「应用程序」，首次打开及退出方式见 [Mac 使用说明](docs/MACOS.md)。
+运行本分支时，从解压的便携包取出公开题库 `seed/cet6.db`，复制到源码目录下的同名位置。需要听力时，同样取出 `resources/`，保留其中的目录结构。Windows 便携包内的资源可能位于 `_internal/`。四六级原 PDF 可按需准备对应的补充包。[原项目 PDF 补充包](https://github.com/o-Sakurajimamai-o/cet-practice/releases/tag/v1.1.0)
 
-包含四级 46 套、六级 76 套及考研英语 46 套，支持记录进度、错题、收藏、笔记、划词统计和阅读中英切换。考研整卷 PDF 从练习页链接下载。四六级原 PDF 可选下载 [v1.1.0 的 Optional-PDF 补充包](https://github.com/o-Sakurajimamai-o/cet-practice/releases/tag/v1.1.0)。
+## 运行本分支
 
-Windows 旧版请解压到新目录，再通过「备份与恢复」迁移记录。Mac 数据保存在 `~/Library/Application Support/CET-Practice/data`，替换应用前建议先备份。分享时请发送原始发布压缩包。
-源码运行与打包见 [构建说明](docs/BUILD.md)，第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+按构建说明准备 Python 3.12.10 和 Node.js 22。克隆后先按上节放好题库，再在源码根目录运行各系统的命令。[源码与打包说明](docs/BUILD.md)
 
+```sh
+git clone --branch codex/cet-workbench-upgrade https://github.com/st-cx/cet-practice.git
+cd cet-practice
+```
 
+### Windows · PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+$env:CET6_SEED_DB = (Resolve-Path .\seed\cet6.db).Path
+.\.venv\Scripts\python.exe -c "import mimetypes, uvicorn; mimetypes.add_type('text/javascript', '.js'); mimetypes.add_type('text/javascript', '.mjs'); uvicorn.run('app.main:app', app_dir='backend', host='127.0.0.1', port=8765)"
+```
+
+### macOS · 终端
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+export CET6_SEED_DB="$PWD/seed/cet6.db"
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
+```
+
+服务启动后用浏览器打开本地工作台。退出时回到启动终端，按 `Ctrl+C`。[打开本地工作台](http://127.0.0.1:8765)
+
+## 配置资源与迁移记录
+
+| 配置项 | 用途 |
+| --- | --- |
+| `CET6_SEED_DB` | 公开题库种子的路径，首次启动时导入题库。 |
+| `CET6_DB_PATH` | 个人作答数据库的路径，默认是源码目录里的 `data/cet6.db`。 |
+| `CET_RESOURCE_ROOT` | 音频及相关资料的目录，默认是 `resources/`。使用无音频版时可将 `CET_AUDIO_EDITION` 设为 `NoAudio`。 |
+| `CET_PRINT_PAPERS` | 已整理的原卷 PDF 目录，默认是 `resources/print-papers/`。按试卷标识命名，例如 `cet4-2025-12-2.pdf`。 |
+| `CET_LISTENING_TIMINGS` | 听力逐句时间索引目录，默认是 `resources/listening-timings/`。索引须与该套卷的音频匹配。 |
+
+换电脑或升级旧工作台前，可在「备份与恢复」导出学习记录，再在新工作台导入。保持公开题库种子和个人作答数据库使用各自的文件。
+
+需要为有音频的试卷生成时间索引时，可准备带 `faster-whisper` 的 Python 环境和本地 `faster-whisper-medium` 模型缓存。将 `CET_ALIGNMENT_PYTHON` 指向该环境的 Python，并将 `CET_ALIGNMENT_SCRIPT` 指向 `scripts/align_cet_listening.py`，即可从听力错题页发起本地对齐。[听力对齐脚本](scripts/align_cet_listening.py)
+
+## 项目来源与许可
+
+本分支基于原作者的 CET Practice。感谢原项目贡献者和 Linux Do 社区。[上游仓库](https://github.com/o-Sakurajimamai-o/cet-practice) · [Linux Do 社区](https://linux.do/)
+
+试题、音频、解析及 PDF 的权利归各自权利人。[权利与许可](LICENSE-NOTICE.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
