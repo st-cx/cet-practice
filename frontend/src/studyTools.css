@@ -1,0 +1,150 @@
+.scratch-dock {
+  position: fixed;
+  z-index: 74;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: end;
+  gap: 9px;
+}
+.scratch-toggle { box-shadow: var(--shadow-lg); }
+.scratch-panel {
+  box-sizing: border-box;
+  width: min(27rem, calc(100vw - 28px));
+  max-height: min(64dvh, 32rem);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.scratch-panel header, .scratch-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.scratch-panel h2 { margin: 0; font-size: 17px; }
+.scratch-panel header button { min-height: 32px; padding: 4px 9px; }
+.scratch-control { margin: 9px 0; }
+.scratch-control label { color: var(--muted); font-size: 13px; }
+.scratch-panel textarea { width: 100%; min-height: 76px; height: min(26dvh, 12rem); resize: vertical; }
+.scratch-status { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+.scratch-panel pre { max-height: 100px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scratch-panel details { margin-top: 6px; }
+.practice-page:has(.scratch-dock), .mock-page:has(.scratch-dock) { padding-bottom: 55px; }
+
+::highlight(practice-marks-blue) { background: #b4defb; color: #172235; }
+::highlight(practice-marks-pink) { background: #f7badb; color: #291824; }
+[data-color='yellow'] { --mark-color: #ffdc72; }
+[data-color='blue'] { --mark-color: #b4defb; }
+[data-color='pink'] { --mark-color: #f7badb; }
+.mark-swatch {
+  display: inline-block;
+  width: .72em;
+  height: .72em;
+  margin-right: .38em;
+  border-radius: 50%;
+  background: var(--mark-color);
+  border: 1px solid #17223534;
+}
+.mark-palette {
+  position: fixed;
+  z-index: 92;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.mark-palette button, .mark-remove-row button { min-height: 31px; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
+button.mark-color, button.mark-color:hover { background: var(--mark-color); color: #192234; border: 1px solid #19223424; }
+button.mark-color[aria-pressed='true'] { box-shadow: inset 0 0 0 1px #263552; }
+.mark-palette .mark-vocab { color: var(--primary-ink); }
+.mark-remove-row { display: grid; gap: 3px; }
+.mark-change-actions, .wrong-vocab { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.wrong-vocab { margin-top: 6px; }
+.practice-page .opt .otext, .mock-options button span { user-select: text; cursor: text; }
+
+.section-test-picker {
+  box-sizing: border-box;
+  width: min(33rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(14px, 4vw, 25px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+.section-test-picker::backdrop { background: #0c0e1a80; }
+.section-test-picker h2 { margin: 0 0 6px; }
+.section-test-picker p { color: var(--muted); margin: 7px 0 12px; }
+.section-test-picker fieldset { display: grid; gap: 6px; padding: 0; margin: 0; border: 0; }
+.section-test-picker label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.section-test-picker label:has(:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.section-test-picker label:has(:disabled) { color: var(--muted); cursor: default; }
+.section-test-picker p[role='alert'] { color: var(--danger); }
+.section-test-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.strict-test-setting { margin-top: 10px; display: flex; align-items: center; gap: 8px 13px; flex-wrap: wrap; }
+.strict-test-setting label { display: flex; gap: 6px; padding: 3px 0; border: 0; background: transparent; }
+.strict-test-limit { display: flex; align-items: center; gap: 6px; }
+.strict-test-limit input, .clock-target-editor input { width: 5rem; }
+.strict-exam-notice { margin: 9px 0; color: var(--primary-ink); font-size: 14px; }
+
+.attempt-clock, .clock-switch { display: inline-flex; align-items: center; gap: 5px; }
+.attempt-clock { gap: 7px; flex-wrap: wrap; }
+.clock-switch { padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.clock-switch button { padding: 4px 7px; min-height: 28px; border: 0; font-size: 12px; white-space: nowrap; }
+.clock-switch button[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary-ink); font-weight: 650; }
+.clock-target { position: relative; }
+.clock-target summary { cursor: pointer; color: var(--primary-ink); font-size: 13px; }
+.clock-target-editor {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  margin-top: 6px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.clock-target-editor label { display: flex; align-items: center; gap: 7px; }
+.clock-time-up { color: var(--warning); font-size: 13px; }
+
+.vocabulary-entry { margin: 0; padding: 13px 16px; }
+.vocabulary-entry h3 { margin: 0 0 4px; font-family: var(--font-read); overflow-wrap: anywhere; }
+.vocabulary-entry ul { list-style: none; padding: 0; margin: 0; }
+.vocabulary-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; padding: 5px 0; color: var(--muted); font-size: 13px; }
+.vocabulary-source + .vocabulary-source { border-top: 1px solid var(--border); }
+.history-test-details span { display: block; }
+
+@media (max-width: 560px) {
+  .attempt-clock { position: relative; }
+  .clock-target { position: static; }
+  .clock-target-editor { left: 0; right: auto; }
+}
+
+@media (max-width: 480px) {
+  .set-actions { flex-wrap: wrap; justify-content: flex-end; gap: 3px 7px; }
+  .set-actions .paper-action { flex: none; }
+  .vocabulary-source { justify-content: flex-start; }
+}

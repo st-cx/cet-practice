@@ -6,9 +6,13 @@ import KaoyanReview from './KaoyanReview'
 import PdfProse from './PdfProse'
 import Icon from './Icon'
 import SentenceInsights from './SentenceInsights'
+import ListeningReplay from './ListeningReplay'
+import MarkableMaterial from './MarkableMaterial'
 
 /** 单题详情弹窗：错题/收藏回看，必须带材料与解析。 */
-export default function QuestionDetailModal({ uid, onClose }: { uid: string; onClose: () => void }) {
+export default function QuestionDetailModal({ uid, onClose, onMarksChange }: {
+  uid: string; onClose: () => void; onMarksChange?: () => void
+}) {
   const [q, setQ] = useState<any | null>(null)
   const [err, setErr] = useState('')
   const [reload, setReload] = useState(0)
@@ -42,6 +46,7 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
 
   const mat = q?.materials?.find((m: any) => m.group_key === q.group_key) || q?.materials?.[0]
   const kaoyan = !!q && examOf(q) === 'kaoyan'
+  const markBase = 1000 + (Number(q?.q_no) || 0) * 100
 
   return (
     <div
@@ -61,10 +66,10 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
         {!q && !err && <div className="loading"><span className="spinner"/>加载题目…</div>}
         {q && kaoyan && <KaoyanReview q={q} mat={mat}/>}
         {q && !kaoyan && (
-          <>
+          <MarkableMaterial key={uid} paper={q.paper_key} section={q.section} questionUid={uid} onChange={onMarksChange}>
             <div className="modal-columns">
               <div className="modal-material">
-                <MaterialPanel
+                {q.section === 'listening' ? <ListeningReplay key={q.uid} paperKey={q.paper_key} number={q.q_no} material={mat}/> : <MaterialPanel
                   section={q.section}
                   mat={mat}
                   selectedBlank={null}
@@ -72,18 +77,18 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
                   disabled
                   wordAnswer={{}}
                   showTranscript
-                />
+                />}
               </div>
               <div className="modal-question">
-                <div className="qcard">
+                <div className="qcard" data-question-uid={uid}>
                   <div className="qhead"><span className="qno">{q.q_no}</span><span className="tag">{q.section_cn}</span></div>
-                  {q.stem && <div className="stem">{q.stem}</div>}
-                  <div className="opts">{(q.options || []).map((o: any) => {
+                  {q.stem && <div className="stem" data-mark-index={markBase}>{q.stem}</div>}
+                  <div className="opts">{(q.options || []).map((o: any, index: number) => {
                     const isAns = q.answer === o.key
                     return (
                       <div key={o.key} className={`opt${isAns ? ' correct' : ''}`}>
                         <span className="okey">{o.key}</span>
-                        <span className="otext">{o.text}</span>
+                        <span className="otext" data-mark-index={markBase + 1 + index}>{o.text}</span>
                         {isAns && <span className="verdict"><Icon name="check" size={14}/>答案</span>}
                       </div>
                     )
@@ -94,7 +99,7 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
                         {q.qtype === 'essay' ? (
                           <>
                             <div className="analysis-title">参考范文</div>
-                            <PdfProse className="model-essay" text={mat.content.model_essay || '（材料中未提供）'}/>
+                            <div data-mark-index={markBase + 50}><PdfProse className="model-essay" text={mat.content.model_essay || '（材料中未提供）'}/></div>
                             {mat.content.model_essay_cn && (
                               <><div className="analysis-title">范文中译</div>
                                 <PdfProse className="model-essay" text={mat.content.model_essay_cn}/></>
@@ -127,7 +132,7 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
                 {q.analysis_text && (
                   <div className="analysis">
                     <div className="analysis-title">解析</div>
-                    <div className="analysis-text">{q.analysis_text}</div>
+                    <div className="analysis-text" data-mark-index={markBase + 30}>{q.analysis_text}</div>
                   </div>
                 )}
                 <SentenceInsights materials={q.materials}/>
@@ -141,7 +146,7 @@ export default function QuestionDetailModal({ uid, onClose }: { uid: string; onC
                 )}
               </div>
             </div>
-          </>
+          </MarkableMaterial>
         )}
       </div>
     </div>

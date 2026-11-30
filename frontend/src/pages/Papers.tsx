@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { listPapers, createSession, answerCheckEntries, answerCheckLabel } from '../api'
+import { Link, useNavigate } from 'react-router-dom'
+import { listPapers, createSession, createMock, answerCheckEntries, answerCheckLabel } from '../api'
 import Icon from '../components/Icon'
+import SectionTestPicker from '../components/SectionTestPicker'
 import { CET_SECTION_CN, EXAMS, EXAM_CODE, EXAM_NAME, KAOYAN_SECTION_CN, KAOYAN_SECTION_ORDER, TRACK_NAME, TRACK_ORDER, TRACK_SHORT, paperTitle, readExam, saveExam, trackOf, type Exam, type Track } from '../exam'
 const SECTIONS = CET_SECTION_CN
 const STATUS: Record<string, string> = { not_started: '未开始', in_progress: '进行中', done: '已完成' }
@@ -50,6 +51,9 @@ export default function Papers() {
   const [search, setSearch] = useState(''), [sort, setSort] = useState('newest')
   const [track, setTrack] = useState<Track | ''>(readTrack)
   const [err, setErr] = useState(''), [busy, setBusy] = useState('')
+  const [mockIntro, setMockIntro] = useState<any>(null)
+  const [sectionTestPaper, setSectionTestPaper] = useState<any>(null)
+  const [mockError, setMockError] = useState('')
   const [reload, setReload] = useState(0)
   // The previous list stays visible (dimmed) while the other exam loads, so the switch never jumps away.
   useEffect(() => { let live = true; saveExam(exam); setErr(''); listPapers(new URLSearchParams({ exam })).then(d => { if (live) { setPapers(d.papers); setPapersExam(exam) } }).catch(e => { if (live) { setPapers(null); setErr(e.message || String(e)) } }); return () => { live = false } }, [exam, reload])
@@ -101,6 +105,20 @@ export default function Papers() {
     catch (e: any) { setErr(e.message || String(e)) }
     finally { setBusy('') }
   }
+  async function startMock(p: any) {
+    if (busy) return
+    setBusy(p.paper_key)
+    setMockError('')
+    try {
+      const audio = await fetch(`/api/audio/${encodeURIComponent(p.paper_key)}`, { headers: { Range: 'bytes=0-63' } })
+      if (audio.status !== 206 || !audio.headers.get('content-type')?.startsWith('audio/') || (await audio.arrayBuffer()).byteLength < 12) {
+        throw new Error('未能读取该套听力音频，考场尚未开始。')
+      }
+      const result = await createMock(p.paper_key)
+      nav(`/mock/${result.session_id}`)
+    } catch (e) { setMockError((e as Error).message) }
+    finally { setBusy('') }
+  }
   // Keep the exam switch usable after a failed request, including a failure on the stored board.
   const examSwitch = <div className="exam-switch" role="group" aria-label="选择考试">
           {EXAMS.map(e => <button key={e.value} className={exam === e.value ? 'active' : ''} aria-pressed={exam === e.value} onClick={() => { if (exam !== e.value) { reset(); setExam(e.value) } }}>
@@ -125,6 +143,14 @@ export default function Papers() {
     <button className={`paper-action${p.status === 'in_progress' ? ' primary' : ''}`} disabled={!!busy || switching} onClick={() => start(p)} aria-label={`${p.status === 'in_progress' ? '继续练习' : p.status === 'done' ? '复盘已完成练习' : '开始练习'}：${paperTitle(p)}`}>{busy === p.paper_key ? '打开中' : p.status === 'in_progress' ? '继续' : p.status === 'done' ? '复盘' : '开始'}<Icon name="arrow" size={15}/></button>
     {p.active_session_id && p.last_submitted_session_id && <button className="restart-link" disabled={!!busy || switching} onClick={() => nav(`/practice/${p.last_submitted_session_id}`)}>查看上次交卷</button>}
     {(p.active_session_id || p.last_submitted_session_id) && <button className="restart-link" title="新建空白练习，保留之前的作答" disabled={!!busy || switching} onClick={() => start(p, true)}>重新开始</button>}
+    {(Object.keys(p.question_counts || {}).some(section => section !== 'listening' && p.question_counts[section].n) || p.has_audio) &&
+      <button className="restart-link" disabled={!!busy || switching} onClick={() => setSectionTestPaper(p)}
+        aria-label={`专项测试：${paperTitle(p)}`}>专项测试</button>}
+    {p.mock && <Link className="restart-link" aria-label={`原卷与答题纸：${paperTitle(p)}`} to={`/print/${encodeURIComponent(p.paper_key)}`}>原卷与答题纸</Link>}
+    {p.mock?.active_id ? <button className="restart-link" disabled={!!busy || switching}
+      onClick={() => nav(`/mock/${p.mock.active_id}`)} aria-label={`继续模考：${paperTitle(p)}`}>继续模考</button>
+      : p.mock?.available && <button className="restart-link" disabled={!!busy || switching}
+        onClick={() => { setMockIntro(p); setMockError('') }} aria-label={`全真模考：${paperTitle(p)}`}>全真模考</button>}
   </div>
   // A 考研 row: 卷别 badge, objective count, translation and writing load, the source coverage note and the answer-check state.
   const kaoyanRow = (p: any) => {
@@ -150,6 +176,22 @@ export default function Papers() {
     </li>
   }
   return <div className={`library-page${switching ? ' switching' : ''}`} aria-busy={switching}>
+    {sectionTestPaper && <SectionTestPicker paper={sectionTestPaper} onClose={() => setSectionTestPaper(null)}
+      onStart={id => { setSectionTestPaper(null); nav(`/practice/${id}`) }}/>}
+    {mockIntro && <div className="modal-backdrop" onClick={() => { if (!busy) setMockIntro(null) }}>
+      <div className="modal-dialog mock-intro" role="dialog" aria-modal="true" aria-labelledby="mock-intro-title"
+        onClick={event => event.stopPropagation()} onKeyDown={event => { if (!busy && event.key === 'Escape') setMockIntro(null) }}>
+        <h2 id="mock-intro-title">{paperTitle(mockIntro)} · 全真模考</h2>
+        <p>总时长 {mockIntro.mock.total_sec / 60} 分钟。开考后刷新或关闭页面，计时仍继续。</p>
+        <ol><li>写作 30 分钟</li><li>听力 {mockIntro.mock.listening_sec / 60} 分钟，录音播放一遍</li>
+          <li>阅读与翻译共 70 分钟，可在这两部分之间切换</li></ol>
+        <p>按严格模式开考。阶段结束即锁定作答，到点自动交卷，交卷后统一查看结果与解析。</p>
+        {mockIntro.shared_sources?.listening && <p>本卷使用来源标注的共用听力。</p>}
+        {mockError && <p role="alert">{mockError}</p>}
+        <button className="primary" autoFocus disabled={!!busy} onClick={() => void startMock(mockIntro)}>{busy ? '正在检查听力…' : '开始计时'}</button>
+        {' '}<button disabled={!!busy} onClick={() => setMockIntro(null)}>取消</button>
+      </div>
+    </div>}
     <section className={`hero ${exam}`}>
       <span className="hero-watermark" aria-hidden="true">{EXAM_CODE[exam]}</span>
       <div className="hero-top">

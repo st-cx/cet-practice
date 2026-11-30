@@ -1,0 +1,29 @@
+.mock-page { max-width: 86rem; margin: 0 auto; display: grid; gap: 1rem; }
+.mock-loading,.mock-toolbar,.mock-question,.mock-audio,.mock-answer-card,.mock-intro { padding: 1rem; }
+.mock-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem; position: sticky; top: 0; z-index: 3; }
+.mock-toolbar h1 { font-size: clamp(1.25rem, 2.7vw, 1.75rem); margin: .35rem 0 .2rem; }
+.mock-toolbar p,.mock-audio p { margin: 0; }
+.mock-clocks { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-variant-numeric: tabular-nums; }
+.mock-clocks output { font-size: 1.25em; font-weight: 700; }
+.mock-nav { display: grid; gap: .5rem; }
+.mock-nav .section-tabs { flex-wrap: wrap; }
+.mock-nav [aria-pressed=true],.mock-options [aria-pressed=true],.mock-answer-card button.answered {
+  border-color: var(--accent, #267868); background: var(--accent-soft, #d8eae4); color: var(--text, #162b25);
+}
+.mock-answer-card summary { cursor: pointer; }
+.mock-answer-card div { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .65rem; }
+.mock-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
+.mock-columns .material-card { max-height: calc(100vh - 12rem); overflow: auto; position: sticky; top: 8.5rem; }
+.mock-questions { min-width: 0; display: grid; gap: .75rem; }
+.mock-question { scroll-margin: 10rem 0 0; }
+.mock-question h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+.mock-question textarea { width: 100%; resize: vertical; }
+.mock-options { display: grid; gap: .35rem; }
+.mock-options.compact { grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr)); }
+.mock-options button { text-align: left; white-space: normal; justify-content: flex-start; }
+.mock-intro { max-width: 38rem; }
+.mock-intro p,.mock-intro ol { margin: .65rem 0; }
+@media (max-width: 815px) {
+  .mock-columns { grid-template-columns: minmax(0, 1fr); }
+  .mock-columns .material-card { position: static; max-height: 63vh; }
+}

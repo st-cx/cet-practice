@@ -59,7 +59,7 @@ const WIDE = '(min-width: 901px)'
 
 export default function Review() {
   const nav = useNavigate()
-  const [tab, setTab] = useState<'wrong' | 'fav' | 'history' | 'marks'>('wrong')
+  const [tab, setTab] = useState<'wrong' | 'fav' | 'history' | 'marks' | 'vocab'>('wrong')
   const [wrong, setWrong] = useState<any[] | null>(null)
   const [favs, setFavs] = useState<any[]>([])
   const [hist, setHist] = useState<any[]>([])
@@ -71,6 +71,7 @@ export default function Review() {
   const [marksError, setMarksError] = useState('')
   const [markGroup, setMarkGroup] = useState<'paper' | 'section'>('paper')
   const [markQuery, setMarkQuery] = useState('')
+  const [vocabQuery, setVocabQuery] = useState('')
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteErr, setDeleteErr] = useState<{ id: string; msg: string } | null>(null)
@@ -87,6 +88,22 @@ export default function Review() {
   const belongs = (row: any) => examOf(row) === exam
   const favsShown = favs.filter(belongs), histShown = hist.filter(belongs), wrongInExam = wrong?.filter(belongs)
   const marksShown = useMemo(() => marks?.filter(belongs), [marks, exam])
+  const vocabulary = useMemo(() => {
+    const words = new Map<string, any[]>()
+    const byQuestion = new Map<string, Set<string>>()
+    for (const mark of marksShown || []) {
+      if (!mark.word) continue
+      const sources = words.get(mark.word) || []
+      sources.push(mark)
+      words.set(mark.word, sources)
+      if (mark.question_uid) {
+        const linked = byQuestion.get(mark.question_uid) || new Set<string>()
+        linked.add(mark.word)
+        byQuestion.set(mark.question_uid, linked)
+      }
+    }
+    return { words, byQuestion }
+  }, [marksShown])
   const marksFiltered = useMemo(() => filterMarks(marksShown || [], markQuery), [marksShown, markQuery])
   const stats = useMemo(() => markStats(marksShown || []), [marksShown])
   const markGroups = useMemo(() => groupMarks(marksFiltered, markGroup), [marksFiltered, markGroup])
@@ -118,6 +135,18 @@ export default function Review() {
   const unresolved = wrongInExam?.filter((w) => !w.resolved).length
   const selectedCount = wrongShown.filter(w => sel.has(w.uid)).length
   const allSelected = wrongShown.length > 0 && selectedCount === wrongShown.length
+  const wrongUids = new Set((wrongInExam || []).map(w => w.uid))
+  const wordsShown = [...vocabulary.words].filter(([word]) => word.includes(vocabQuery.trim().toLowerCase()))
+
+  function openWrong(uid: string) {
+    setOnlyUnresolved(false)
+    setTab('wrong')
+    requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-wrong-uid="${CSS.escape(uid)}"]`)
+      card?.scrollIntoView({ block: 'center' })
+      card?.querySelector<HTMLElement>('.item-title')?.focus({ preventScroll: true })
+    })
+  }
 
   async function redo(uids: string[]) {
     if (busy) return
@@ -170,7 +199,7 @@ export default function Review() {
         <h1>复习空间</h1>
         <p>重访每一个疑问，让做过的题真正成为自己的积累。</p>
       </header>
-      <div className="exam-switch-row"><h2>{EXAM_NAME[exam]}</h2><div className="segmented" role="group" aria-label="考试类型">{EXAM_SWITCH.map(([value, label]) => <button key={value} className={exam === value ? 'active' : ''} aria-pressed={exam === value} onClick={() => { setExam(value); saveExam(value) }}>{label}</button>)}</div></div>
+      <div className="exam-switch-row"><h2>{EXAM_NAME[exam]}</h2><div className="segmented" role="group" aria-label="考试类型">{EXAM_SWITCH.map(([value, label]) => <button key={value} className={exam === value ? 'active' : ''} aria-pressed={exam === value} onClick={() => { setExam(value); saveExam(value); setVocabQuery('') }}>{label}</button>)}</div></div>
       <div className="review-summary">
         <div className="mini-stat danger"><Icon name="target" size={18}/><div><b>{unresolved ?? '…'}</b><span>未掌握错题</span></div></div>
         <div className="mini-stat amber"><Icon name="star" size={18}/><div><b>{favsShown.length}</b><span>收藏题目</span></div></div>
@@ -180,6 +209,9 @@ export default function Review() {
       <div className="tabs" role="tablist" aria-label="复习内容">
         <button role="tab" aria-selected={tab === 'wrong'} className={tab === 'wrong' ? 'active' : ''} onClick={() => setTab('wrong')}>
           错题本<span className="tab-count">{unresolved ?? '…'}<span className="tab-count-total">{'\u00a0/ '}{wrongInExam?.length ?? '…'}</span></span>
+        </button>
+        <button role="tab" aria-selected={tab === 'vocab'} className={tab === 'vocab' ? 'active' : ''} onClick={() => { setVocabQuery(''); setTab('vocab') }}>
+          生词本<span className="tab-count">{marksShown ? vocabulary.words.size : marksError ? '—' : '…'}</span>
         </button>
         <button role="tab" aria-selected={tab === 'fav'} className={tab === 'fav' ? 'active' : ''} onClick={() => setTab('fav')}>收藏<span className="tab-count">{favsShown.length}</span></button>
         <button role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>练习历史<span className="tab-count">{histShown.length}</span></button>
@@ -200,7 +232,7 @@ export default function Review() {
           {wrong === null ? <div className="loading">{loadError ? '请重新加载学习记录。' : <><span className="spinner"/>加载错题本…</>}</div> : (
             <ul className="item-list">
               {wrongShown.map((w) => (
-                <li key={w.uid} className={`item-card${sel.has(w.uid) ? ' selected' : ''}`}>
+                <li key={w.uid} data-wrong-uid={w.uid} className={`item-card${sel.has(w.uid) ? ' selected' : ''}`}>
                   <input type="checkbox" aria-label={`选择第 ${w.q_no} 题`} checked={sel.has(w.uid)} onChange={(e) => toggle(w.uid, e.target.checked)} />
                   <div className="item-body">
                     <button className="item-title" onClick={() => setDetailUid(w.uid)}>
@@ -213,6 +245,11 @@ export default function Review() {
                     <div className="item-meta">
                       <span>{paperName(w)}</span><span>{partName(w)}</span><span>错 {w.wrong_count} 次</span><span>最近 {w.last_wrong_at}</span>
                     </div>
+                    {vocabulary.byQuestion.has(w.uid) && <div className="wrong-vocab" aria-label="关联生词">
+                      <span className="muted small">关联生词</span>
+                      {[...vocabulary.byQuestion.get(w.uid)!].map(word => <button key={word} type="button" className="sm"
+                        onClick={() => { setVocabQuery(word); setTab('vocab') }}>{word}</button>)}
+                    </div>}
                   </div>
                   <span className={`status-pill ${w.resolved ? 'done' : 'wrong'}`}>{w.resolved ? '已掌握' : '未掌握'}</span>
                 </li>
@@ -222,6 +259,31 @@ export default function Review() {
           )}
         </>
       )}
+
+      {tab === 'vocab' && (marksError
+        ? <div className="notice error" role="alert">{marksError}<button onClick={loadMarks}>重新加载</button></div>
+        : !marksShown ? <div className="loading" role="status"><span className="spinner"/>正在加载生词…</div> : <>
+          {!!vocabulary.words.size && <div className="review-toolbar">
+            <label className="search-field"><Icon name="search" size={18}/><input aria-label="搜索生词" placeholder="搜索生词"
+              value={vocabQuery} onChange={event => setVocabQuery(event.target.value)}/></label>
+            {vocabQuery && <button onClick={() => setVocabQuery('')}>清空搜索</button>}
+          </div>}
+          <ul className="item-list">
+            {wordsShown.map(([word, sources]) => <li className="card vocabulary-entry" key={word}>
+              <h3 lang="en">{word}</h3>
+              <ul>{sources.map(mark => <li className="vocabulary-source" key={mark.id}>
+                <span><i className="mark-swatch" data-color={mark.color || 'yellow'}/>
+                  {paperLabel(mark)} · {sectionLabel(mark)}{mark.question_no != null && ` · 第 ${mark.question_no} 题`}
+                </span>
+                <div>{mark.question_uid && mark.question_no != null && <button className="ghost sm" onClick={() => setDetailUid(mark.question_uid)}>查看原题</button>}
+                  {wrongUids.has(mark.question_uid) && <button className="ghost sm" onClick={() => openWrong(mark.question_uid)}>定位错题</button>}
+                </div>
+              </li>)}</ul>
+            </li>)}
+            {!wordsShown.length && <li className="empty-state"><Icon name="book" size={32}/><h3>{vocabQuery.trim() ? '没有匹配的生词' : '暂无生词'}</h3>
+              {!vocabQuery.trim() && <p>做题或复盘时，选中一个英文单词，再点「加入生词本」。</p>}</li>}
+          </ul>
+        </>)}
 
       {tab === 'fav' && (
         <ul className="item-list">
@@ -249,7 +311,13 @@ export default function Review() {
               <tr key={h.id}>
                 <td className="nowrap">{h.submitted_at}</td>
                 <td className="nowrap"><b>{paperName(h)}</b></td>
-                <td><span className="tag">{h.mode === 'full' ? '整卷' : '重做'}</span></td>
+                <td><span className="tag">{h.mode === 'mock' ? '全真模考' : h.mode === 'full' ? '整卷' : h.strict_limit_sec ? '严格模考' : h.mode === 'section_test' ? '专项测试' : '重做'}</span>
+                  {h.mode === 'section_test' && <div className="history-test-details muted small">
+                    <span>{(h.sections || []).map((part: string) => sectionName(part, exam)).join('、')}</span>
+                    <span>{h.strict_limit_sec ? `限时 ${h.strict_limit_sec / 60} 分钟` : `交卷前查看解析 ${h.revealed_count || 0} 题`}</span>
+                  </div>}
+                  {h.auto_submitted && <span className="muted small">到点自动交卷</span>}
+                </td>
                 <td className="num ok-text">{h.correct}</td>
                 <td className="num bad-text">{h.wrong}</td>
                 <td>{h.accuracy != null ? <div className="acc"><div className="progress-track"><span style={{ width: `${h.accuracy * 100}%` }}/></div><span>{(h.accuracy * 100).toFixed(1)}%</span></div> : '—'}</td>
@@ -316,7 +384,7 @@ export default function Review() {
                       <div className="mark-tags">
                         {markGroup === 'section' ? <span className="tag">{paperLabel(m)}</span> : <span className="tag info">{sectionLabel(m)}</span>}
                         <span className="tag">{locationLabel(m.passage_index, m)}</span>
-                        <span className="tag">{KIND_CN[kind(m.text)]}</span>
+                        <span className="tag"><i className="mark-swatch" data-color={m.color || 'yellow'}/>{m.word ? '生词' : KIND_CN[kind(m.text)]}</span>
                         {count > 1 && <span className="tag warn">已标记 {count} 次</span>}
                         {m.paper_missing && <span className="tag err">试卷已不在题库</span>}
                       </div>
@@ -333,7 +401,7 @@ export default function Review() {
         </>
       )}
 
-      {detailUid && <QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} />}
+      {detailUid && <QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} onMarksChange={loadMarks}/>}
     </div>
   )
 }

@@ -182,6 +182,17 @@ def init_db() -> None:
                 "state_client_revision": "INTEGER NOT NULL DEFAULT 0",
                 "audio_paper_key": "TEXT",
                 "session_key": "TEXT",
+                "mock_started_epoch": "REAL",
+                "strict_limit_sec": "INTEGER",
+                "strict_deadline_epoch": "REAL",
+                "scratch_json": "TEXT NOT NULL DEFAULT '{}'",
+                "reveal_times_json": "TEXT NOT NULL DEFAULT '{}'",
+            },
+            "text_marks": {
+                "color": "TEXT NOT NULL DEFAULT 'yellow'",
+                "word": "TEXT",
+                "question_uid": "TEXT",
+                "edited_at": "TEXT",
             },
             "wrong_book": {"updated_at": "TEXT"},
         }

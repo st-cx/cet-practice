@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import {
   getSession, saveState, markRevealed, submitSession,
   questionDetail, addFavorite, delFavorite, favoritesList, restartSession,
@@ -11,6 +11,8 @@ import MaterialPanel from '../components/MaterialPanel'
 import MarkableMaterial from '../components/MarkableMaterial'
 import { parseReadingTranslation } from '../readingTranslation'
 import QuestionCard from '../components/QuestionCard'
+import ScratchDrawer from '../components/ScratchDrawer'
+import AttemptClock, { clockText } from '../components/AttemptClock'
 import Icon from '../components/Icon'
 import ThemeToggle from '../components/ThemeToggle'
 import { KaoyanGroupSwitch, KaoyanPdfLinks, KaoyanScore } from '../components/KaoyanPractice'
@@ -33,6 +35,8 @@ export default function Practice() {
   const [answers, setAnswers] = useState<Record<string, any>>({})
   const [currentUid, setCurrentUid] = useState<string | null>(null)
   const [elapsed, setElapsed] = useState(0)
+  const [strictLeft, setStrictLeft] = useState<number | null>(null)
+  const [clockIssue, setClockIssue] = useState('')
   const [audioPos, setAudioPos] = useState(0)
   const [fontScale, setFontScale] = useState(1)
   const [activeSection, setActiveSection] = useState<string>('listening')
@@ -59,11 +63,17 @@ export default function Practice() {
   const saveTimer = useRef<number | null>(null)
   const tipTimer = useRef<number | null>(null)
   const clock = useRef<{ base: number; started: number } | null>(null)
+  const strictDeadline = useRef<number | null>(null)
   const audioPositions = useRef<Record<string, number>>({})
   const sectionPositions = useRef<Record<string, string>>({})
   const groupPositions = useRef<Record<string, string>>({})
   const pendingReveals = useRef(new Set<Promise<any>>())
   const submitted = !!data?.session?.submitted_at
+  const strictLimit: number | null = data?.session.strict_test?.limit_sec ?? null
+  const strictAttempt = strictLimit !== null
+  const strictTimeUp = strictAttempt && !submitted && strictLeft === 0
+  const shownElapsed = !strictAttempt ? elapsed
+    : submitted ? data.session.elapsed_sec : strictLimit - (strictLeft ?? strictLimit)
   const exam: Exam = examOf(data?.paper)
   const translationPaper = data?.questions.find((q: any) => q.uid === currentUid)?.paper_key || data?.paper?.paper_key || ''
   const translationScope = `${translationPaper}:${activeSection}`
@@ -111,6 +121,11 @@ export default function Practice() {
           audio_paper_key: audioPaper,
         }, d.session.state_revision || 0)
         submittedRef.current = !!d.session.submitted_at
+        const strict = d.session.strict_test
+        if (strict && !submittedRef.current) {
+          strictDeadline.current = performance.now() + strict.remaining_ms
+          setStrictLeft(Math.ceil(strict.remaining_ms / 1000))
+        }
         audioPositions.current = { [audioPaper]: d.session.audio_pos || 0 }
         if (initialQ) sectionPositions.current[initialQ.section] = initialQ.uid
         setData(d)
@@ -144,11 +159,23 @@ export default function Practice() {
 
   // 计时
   useEffect(() => {
-    if (!data || submitted || submitting || restarting) return
+    if (!data || strictAttempt || submitted || submitting || restarting) return
     clock.current = { base: saver.progress.elapsed_sec, started: Date.now() }
     const id = setInterval(() => refreshClock(), 1000)
     return () => { refreshClock(false); clock.current = null; clearInterval(id) }
-  }, [!!data, submitted, submitting, restarting, saver, refreshClock])
+  }, [!!data, strictAttempt, submitted, submitting, restarting, saver, refreshClock])
+
+  useEffect(() => {
+    if (!strictAttempt || submitted) return
+    const tick = () => {
+      if (strictDeadline.current !== null) {
+        setStrictLeft(Math.max(0, Math.ceil((strictDeadline.current - performance.now()) / 1000)))
+      }
+    }
+    tick()
+    const id = window.setInterval(tick, 250)
+    return () => window.clearInterval(id)
+  }, [strictAttempt, submitted])
 
   // 自动保存：变更后 800ms；且每 15s 兜底
   const persist = useCallback((silent = false): Promise<void> => {
@@ -164,7 +191,7 @@ export default function Practice() {
         }
       })
       .catch((e) => {
-        if (mounted.current) {
+        if (mounted.current && !submittedRef.current && (strictDeadline.current === null || performance.now() < strictDeadline.current)) {
           setSaveConflict(!!saver.conflict)
           setSavedTip('')
           setSaveError(saver.conflict
@@ -219,7 +246,7 @@ export default function Practice() {
   }, [sid, saver, refreshClock])
 
   function focusQuestion(q: any, scroll = false) {
-    if (!q || locked.current) return
+    if (!q || locked.current || strictTimeUp) return
     updateProgress({ current_uid: q.uid })
     sectionPositions.current[q.section] = q.uid
     groupPositions.current[`${q.paper_key}:${q.section}:${q.group_key}`] = q.uid
@@ -229,10 +256,12 @@ export default function Practice() {
   }
 
   function setAnswer(uid: string, v: any) {
-    if (locked.current || submittedRef.current || saver.conflict) return
+    if (locked.current || submittedRef.current || saver.conflict
+      || (strictDeadline.current !== null && performance.now() >= strictDeadline.current)) return
     const q = data?.questions.find((item: any) => item.uid === uid)
     focusQuestion(q)
     updateProgress({ answers: { ...saver.progress.answers, [uid]: v } })
+    if (strictAttempt) void persist(true).catch(() => {})
   }
 
   function changeFont(d: number) {
@@ -244,13 +273,25 @@ export default function Practice() {
 
   async function onReveal(uid: string) {
     if (locked.current) throw new Error('正在保存练习，请稍候再查看解析。')
+    if (strictAttempt && !submittedRef.current) throw new Error('交卷后可查看模考解析')
+    let d
     if (!submittedRef.current) {
       const record = markRevealed(Number(sid), uid)
       pendingReveals.current.add(record)
-      try { await record } finally { pendingReveals.current.delete(record) }
+      try {
+        const opened = await record
+        d = opened.detail
+        if (opened.revealed_at && mounted.current) {
+          setData((current: any) => ({
+            ...current, session: { ...current.session,
+              reveal_times: { ...current.session.reveal_times, [uid]: opened.revealed_at },
+            },
+          }))
+        }
+      } finally { pendingReveals.current.delete(record) }
     }
     // With the session, a kaoyan reveal before submission returns only this question's own references (CONTRACT §9.2).
-    const d = await questionDetail(uid, Number(sid))
+    d ??= await questionDetail(uid, Number(sid))
     if (mounted.current) setAnalysisMap((m) => ({ ...m, [uid]: d }))
     return d
   }
@@ -260,23 +301,54 @@ export default function Practice() {
     else { await addFavorite(uid); setFavSet((s) => new Set(s).add(uid)) }
   }
 
-  function completeSubmission(result: any, fullData?: any) {
+  const completeSubmission = useCallback((result: any, fullData?: any) => {
     submittedRef.current = true
+    strictDeadline.current = null
     saver.dirty = false
     if (fullData) {
       setData(fullData)
       saver.update({ answers: fullData.session.answers || saver.progress.answers }, false)
       setAnswers(saver.progress.answers)
     } else {
-      setData((previous: any) => ({ ...previous, session: { ...previous.session, submitted_at: result.submitted_at, result } }))
+      setData((previous: any) => ({ ...previous, session: { ...previous.session,
+        elapsed_sec: result.elapsed_sec ?? previous.session.elapsed_sec, submitted_at: result.submitted_at, result,
+      } }))
     }
     setConfirming(false)
+    setClockIssue('')
     setSaveError('')
+    setSaveConflict(false)
     setActionError('')
-  }
+  }, [saver])
+
+  useEffect(() => {
+    if (!strictTimeUp || submitting) return
+    let active = true
+    let retry: number
+    setConfirming(false)
+    const sync = async () => {
+      try {
+        const next = await getSession(Number(sid))
+        if (!active) return
+        if (next.session.submitted_at) {
+          completeSubmission(next.session.result, next)
+          return
+        }
+        strictDeadline.current = performance.now() + next.session.strict_test.remaining_ms
+        setStrictLeft(Math.ceil(next.session.strict_test.remaining_ms / 1000))
+        setClockIssue('')
+      } catch {
+        if (!active) return
+        setClockIssue('正在等待工作台同步交卷结果。恢复连接后会自动重试。')
+        retry = window.setTimeout(sync, 1200)
+      }
+    }
+    void sync()
+    return () => { active = false; window.clearTimeout(retry) }
+  }, [strictTimeUp, submitting, sid, completeSubmission])
 
   async function doSubmit() {
-    if (locked.current || submittedRef.current || saver.conflict) return
+    if (locked.current || submittedRef.current || saver.conflict || strictTimeUp) return
     refreshClock()
     clock.current = null
     locked.current = true
@@ -419,6 +491,8 @@ export default function Practice() {
 
   if (err) return <div className="empty-state card"><Icon name="alert" size={32}/><h3>练习加载失败</h3><p>{err}</p><button onClick={() => nav('/')}>返回试卷库</button></div>
   if (!data) return <div className="loading" role="status"><span className="spinner"/>正在加载试卷…</div>
+  const mock = data.session.mode === 'mock'
+  if (mock && !data.session.submitted_at) return <Navigate to={`/mock/${sid}`} replace/>
 
   const { questions, paper } = data
   const result = data.session.result
@@ -459,7 +533,7 @@ export default function Practice() {
     ? Object.fromEntries(visibleQuestions.map((q: any) => [q.q_no, result?.detail?.[q.uid]?.verdict])) : undefined
   const pdfs: { label: string; path: string }[] = kaoyan && Array.isArray(data.pdfs_by_paper?.[materialPaper]) ? data.pdfs_by_paper[materialPaper] : []
 
-  const busyNow = submitting || restarting
+  const busyNow = submitting || restarting || strictTimeUp
   const questionButtons = visibleQuestions.map((q: any) => {
                 const ans = answers[q.uid]
                 let cls = 'qn'
@@ -483,7 +557,8 @@ export default function Practice() {
   // 客观题进度（不含作文/翻译）
   const objQs = questions.filter((q: any) => q.qtype !== 'essay' && q.qtype !== 'translation')
   const objAnswered = objQs.filter((q: any) => answers[q.uid]).length
-  const fullMode = data.session.mode === 'full'
+  const fullMode = data.session.mode === 'full' || mock
+  const sectionTest = data.session.mode === 'section_test'
   const availableSections = sectionOrder(exam).filter(s => bySection[s]?.length)
   const currentSectionIndex = availableSections.indexOf(activeSection)
   const tabLabel = (s: string) => sectionLabel(s, exam, s === 'matching' ? partBVariant : null)
@@ -520,12 +595,14 @@ export default function Practice() {
     <div className="practice-page" ref={pageRef} data-nav-layout={layout.rail ? 'rail' : 'top'} data-columns={layout.columns ? 'double' : 'single'}>
       <div className="practice-toolbar" ref={toolbarRef}>
         <div className="practice-head">
-          <button className="icon-btn back-btn" aria-label="返回试卷库" title="返回试卷库" disabled={busyNow} onClick={async () => { try { refreshClock(); await persist(true); nav('/') } catch { /* Keep unsaved answers visible. */ } }}><Icon name="back" size={19}/></button>
+          <button className="icon-btn back-btn" aria-label="返回试卷库" title="返回试卷库" disabled={submitting || restarting} onClick={async () => { try { if (!strictTimeUp) { refreshClock(); await persist(true) } nav('/') } catch { /* Keep unsaved answers visible. */ } }}><Icon name="back" size={19}/></button>
           <div className="practice-title">
-            <b className="title">{fullMode ? paperTitle(paperRow(paper.paper_key)) : `${kaoyan ? paperTitle(paperRow(materialPaper)) : materialPaper} · 当前材料`}</b>
-            <span>{EXAM_NAME[examOf(paperRow(materialPaper))]} · {fullMode ? '整卷练习' : '错题重做'} · 客观题已答 {objAnswered}/{objQs.length}{savedTip && <em className="saved-tip"><Icon name="check" size={13}/>{savedTip}</em>}</span>
+            <b className="title">{fullMode || sectionTest ? paperTitle(paperRow(paper.paper_key)) : `${kaoyan ? paperTitle(paperRow(materialPaper)) : materialPaper} · 当前材料`}</b>
+            <span>{EXAM_NAME[examOf(paperRow(materialPaper))]} · {mock ? '全真模考' : fullMode ? '整卷练习' : strictAttempt ? '严格模考' : sectionTest ? '专项测试' : '错题重做'} · 客观题已答 {objAnswered}/{objQs.length}{savedTip && <em className="saved-tip"><Icon name="check" size={13}/>{savedTip}</em>}</span>
           </div>
-          <span className="timer" title="已用时间"><Icon name="clock" size={16}/>{fmtElapsed(elapsed)}</span>
+          <AttemptClock sessionKey={data.session.session_key} elapsed={shownElapsed}
+            strictLimit={strictLimit ?? data.session.mock?.total_sec ?? null}
+            strictLeft={submitted ? null : strictLeft} submitted={submitted}/>
           <div className="practice-actions">
             <div className="font-ctl" role="group" aria-label="正文字号">
               <button onClick={() => changeFont(-0.05)} aria-label="缩小字号" title="缩小字号">A<sup>−</sup></button>
@@ -533,7 +610,7 @@ export default function Practice() {
               <button onClick={() => changeFont(0.05)} aria-label="放大字号" title="放大字号">A<sup>+</sup></button>
             </div>
             <ThemeToggle compact/>
-            <button className="practice-restart ghost" disabled={busyNow || saveConflict} onClick={startAgain} title="开启空白练习，之前的作答仍保留"><Icon name="restart" size={16}/><span>{restarting ? '正在重新开始…' : '重新开始'}</span></button>
+            {!mock && !strictAttempt && <button className="practice-restart ghost" disabled={busyNow || saveConflict} onClick={startAgain} title="开启空白练习，之前的作答仍保留"><Icon name="restart" size={16}/><span>{restarting ? '正在重新开始…' : '重新开始'}</span></button>}
             {!submitted ? (
               <button className="primary submit-btn" disabled={busyNow || saveConflict} onClick={() => setConfirming(true)}><Icon name="flag" size={16}/>{submitting ? '正在交卷…' : '交卷'}</button>
             ) : (
@@ -581,6 +658,9 @@ export default function Practice() {
         <div className="toolbar-progress" aria-hidden="true"><span style={{ width: `${objQs.length ? (objAnswered / objQs.length) * 100 : 0}%` }}/></div>
       </div>
 
+      {strictAttempt && !submitted && <p className="strict-exam-notice" role={strictTimeUp ? 'status' : undefined}>
+        {strictTimeUp ? clockIssue || '时间到，正在同步自动交卷结果…' : '交卷后开放解析，到点自动交卷。'}
+      </p>}
       {saveError && <div className="notice error" role="alert"><span><Icon name="alert" size={16}/>{saveError}</span>{saveConflict
         ? <button onClick={downloadLocalAnswers}>下载本页作答</button>
         : <button disabled={busyNow} onClick={() => persist().catch(() => {})}>重试保存</button>}</div>}
@@ -595,7 +675,7 @@ export default function Practice() {
             <div className="confirm-progress">
               <div><b>{objAnswered}</b><span>已作答</span></div>
               <div><b>{objQs.length - objAnswered}</b><span>未作答</span></div>
-              <div><b>{fmtElapsed(elapsed)}</b><span>用时</span></div>
+              <div><b>{clockText(shownElapsed)}</b><span>用时</span></div>
             </div>
             <p className="muted">{kaoyan
               ? '未作答的客观题将计为未作答；缺少参考答案的题不判分；翻译与写作不参与统计（未填写草稿也可交卷）。'
@@ -626,7 +706,7 @@ export default function Practice() {
       </div>
       <div className="practice-content">
       {submitted && result && <ResultHero result={result} exam={exam} paper={paperRow(paper.paper_key)} fullMode={fullMode}/>}
-      <MarkableMaterial key={`${materialPaper}:${activeSection}`} paper={materialPaper} section={activeSection}>
+      <MarkableMaterial key={`${materialPaper}:${activeSection}`} paper={materialPaper} section={activeSection} questionUid={focusedQuestion?.uid}>
       <div className="split">
         <div className="material">
           {kaoyan && (groupTabs.length > 0 || pdfs.length > 0) && <div className="ky-material-bar">
@@ -701,6 +781,8 @@ export default function Practice() {
                 favorite={favSet.has(q.uid)}
                 onToggleFav={() => toggleFav(q.uid)}
                 onReveal={() => onReveal(q.uid)}
+                analysisLocked={strictAttempt && !submitted}
+                revealedAt={data.session.reveal_times?.[q.uid]}
                 analysisData={analysisData}
                 paragraphLabels={q.qtype === 'match' ? (ownMat?.content?.paragraphs || []).map((p: any) => p.label) : paragraphLabels}
                 kaoyanMaterial={kaoyan ? pickMaterial(ownSections[q.section], q.group_key, exam) : undefined}
@@ -716,6 +798,7 @@ export default function Practice() {
       </div>
       </MarkableMaterial>
       </div>
+      <ScratchDrawer key={sid} sid={Number(sid)} exam={exam} activeSection={activeSection} sections={availableSections}/>
     </div>
   )
 }
@@ -746,6 +829,7 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
       </div>
       <div className="result-body">
         <h2>练习完成</h2>
+        {result.auto_submitted && <p className="muted small">时间到，已自动交卷</p>}
         {kaoyan
           ? <p className="muted">客观题正确率 = 正确 {result.correct} / 已作答且有参考答案 {graded}（参考答案非官方）</p>
           : <p className="muted">客观题正确率 = 正确 {result.correct} / 已作答且有答案 {graded}（不是四六级考试分数）</p>}
@@ -757,7 +841,8 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
         </div>
         {kaoyan && result.score && typeof result.score === 'object' && <KaoyanScore score={result.score}/>}
         {kaoyan && !result.score && (!fullMode || (year > 0 && year < 2005)) && <p className="muted small">
-          {fullMode ? '1998–2004 年试卷结构与现行考试不同，只显示正确率，不计参考分。' : '错题重做只统计正确率，不计参考分。'}</p>}
+          {fullMode ? '1998–2004 年试卷结构与现行考试不同，只显示正确率，不计参考分。' : '本次练习只统计正确率。'}</p>}
+        {typeof result.revealed_count === 'number' && <p className="muted small">交卷前查看解析 {result.revealed_count} 题</p>}
         {result.note && <p className="muted small">{result.note}</p>}
       </div>
       <div className="result-sections">
@@ -774,9 +859,4 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
       </div>
     </section>
   )
-}
-
-function fmtElapsed(s: number) {
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60
-  return (h > 0 ? `${h}:` : '') + `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`
 }

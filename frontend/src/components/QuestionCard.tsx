@@ -9,7 +9,7 @@ import { KaoyanAnalysis, KaoyanQuestionBody, choiceText, kaoyanVariant } from '.
 /** 单题卡片：按题型渲染点击作答交互；交卷后显示对错。考研题的作答区与解析由 KaoyanQuestion 渲染。 */
 export default function QuestionCard({
   q: baseQuestion, answer, onAnswer, submitted, detail, isCurrent, favorite,
-  onToggleFav, onReveal, analysisData, paragraphLabels, saving = false, kaoyanMaterial,
+  onToggleFav, onReveal, analysisData, paragraphLabels, saving = false, kaoyanMaterial, revealedAt, analysisLocked = false,
 }: {
   q: any
   answer: any
@@ -21,6 +21,8 @@ export default function QuestionCard({
   favorite: boolean
   onToggleFav: () => Promise<void>
   onReveal: () => Promise<any>
+  analysisLocked?: boolean
+  revealedAt?: string
   analysisData: any  // questionDetail 结果（含解析/材料）
   paragraphLabels: string[]
   kaoyanMaterial?: any  // 考研：本题所在分组的会话材料（排序链、空位位置、写作要求）
@@ -120,7 +122,7 @@ export default function QuestionCard({
   }
 
   return (
-    <div className={`qcard${kaoyan ? ` ky-card-${kaoyanVariant(q)}` : ''}${isCurrent ? ' current-q' : ''}${verdict ? ` verdict-${verdict}` : ''}`} id={`q-${q.uid}`}>
+    <div className={`qcard${kaoyan ? ` ky-card-${kaoyanVariant(q)}` : ''}${isCurrent ? ' current-q' : ''}${verdict ? ` verdict-${verdict}` : ''}`} id={`q-${q.uid}`} data-question-uid={q.uid}>
       <div className="qhead">
         <span className="qno">{q.q_no}</span>
         <span className="tag">{q.section_cn}</span>
@@ -131,6 +133,7 @@ export default function QuestionCard({
         )}
         {submitted && verdict === 'correct' && <span className="tag ok"><Icon name="check" size={13}/>答对</span>}
         {submitted && verdict === 'wrong' && <span className="tag err"><Icon name="close" size={13}/>答错</span>}
+        {revealedAt && <span className="tag warn" title={`首次查看于 ${revealedAt.replace('T', ' ')}`}>已查看解析</span>}
         <button
           className={`fav-btn${favorite ? ' on' : ''}`}
           title={favorite ? '取消收藏' : '收藏本题'}
@@ -348,7 +351,7 @@ export default function QuestionCard({
 
       {analysisError && <div className="notice error" role="alert">{analysisError}</div>}
       <div className="qactions">
-        {!submitted && (
+        {!submitted && !analysisLocked && (
           <button className="ghost" disabled={analysisLoading || saving} onClick={toggleAnalysis}>
             <Icon name="eye" size={16}/>{analysisLoading ? '正在加载解析…' : showAnalysis ? '收起解析' : '查看解析（会记录）'}
           </button>

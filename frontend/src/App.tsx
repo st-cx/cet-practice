@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import Papers from './pages/Papers'
 import Practice from './pages/Practice'
+import MockExam from './pages/MockExam'
+import PaperFiles from './pages/PaperFiles'
 import Review from './pages/Review'
 import Report from './pages/Report'
 import Backup from './pages/Backup'
@@ -25,8 +27,9 @@ function PreviewRedirect() {
 
 export default function App() {
   const { pathname } = useLocation()
-  const practicing = pathname.startsWith('/practice/')
-  const title = practicing ? '专注练习' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
+  const mockExam = pathname.startsWith('/mock/')
+  const practicing = mockExam || pathname.startsWith('/practice/')
+  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
   useEffect(() => { document.title = `${title} · ${BRAND}`; window.scrollTo(0, 0) }, [pathname, title])
   return <div className={`app${practicing ? ' is-practicing' : ''}`}>
     <a className="skip-link" href="#main-content" onClick={e => {
@@ -53,7 +56,17 @@ export default function App() {
       <div className="mobile-theme"><ThemeToggle compact/></div>
     </aside>
     <div className="workspace">
-      <main id="main-content" tabIndex={-1}><Routes><Route path="/preview/*" element={<PreviewRedirect/>}/><Route path="/" element={<Papers/>}/><Route path="/practice/:sid" element={<Practice key={pathname}/>}/><Route path="/review" element={<Review/>}/><Route path="/report" element={<Report/>}/><Route path="/backup" element={<Backup/>}/><Route path="*" element={<div className="empty-state"><Icon name="book" size={36}/><h3>这个页面暂时找不到</h3><NavLink to="/" className="button primary">返回试卷库</NavLink></div>}/></Routes></main>
+      <main id="main-content" tabIndex={-1}><Routes>
+        <Route path="/preview/*" element={<PreviewRedirect/>}/>
+        <Route path="/" element={<Papers/>}/>
+        <Route path="/practice/:sid" element={<Practice key={pathname}/>}/>
+        <Route path="/mock/:sid" element={<MockExam key={pathname}/>}/>
+        <Route path="/print/:key" element={<PaperFiles/>}/>
+        <Route path="/review" element={<Review/>}/>
+        <Route path="/report" element={<Report/>}/>
+        <Route path="/backup" element={<Backup/>}/>
+        <Route path="*" element={<div className="empty-state"><Icon name="book" size={36}/><h3>这个页面暂时找不到</h3><NavLink to="/" className="button primary">返回试卷库</NavLink></div>}/>
+      </Routes></main>
       {!practicing && <footer className="workspace-footer"><span>{BRAND} · 本地离线练习</span><a href="https://linux.do/" target="_blank" rel="noreferrer">Linux Do 社区 ↗</a></footer>}
     </div>
   </div>

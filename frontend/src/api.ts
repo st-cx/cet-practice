@@ -29,6 +29,12 @@ export const listPapers = (params: URLSearchParams = new URLSearchParams()) =>
 export const paperDetail = (key: string) => api(`/api/papers/${key}`)
 export const createSession = (paperKey: string, restart = false) =>
   api(`/api/sessions?paper_key=${encodeURIComponent(paperKey)}&restart=${restart}`, { method: 'POST' })
+export const createMock = (paperKey: string) =>
+  api(`/api/sessions?paper_key=${encodeURIComponent(paperKey)}&mode=mock`, { method: 'POST' })
+export const createSectionTest = (paperKey: string, sections: string[], strictMinutes?: number) =>
+  api<{ session_id: number }>('/api/sessions/section-test', {
+    method: 'POST', body: JSON.stringify({ paper_key: paperKey, sections, strict_minutes: strictMinutes }),
+  })
 export const restartSession = (sid: number) =>
   api(`/api/sessions/${sid}/restart`, { method: 'POST' })
 export const createRedo = (uids: string[]) =>
@@ -37,12 +43,24 @@ export const getSession = (sid: number) => api(`/api/sessions/${sid}`)
 export const saveState = (sid: number, body: object) =>
   api(`/api/sessions/${sid}`, { method: 'PUT', body: JSON.stringify(body) })
 export const markRevealed = (sid: number, uid: string) =>
-  api(`/api/sessions/${sid}/reveal`, { method: 'POST', body: JSON.stringify({ uid }) })
+  api<{ ok: boolean; detail?: any; revealed_at?: string }>(`/api/sessions/${sid}/reveal`, { method: 'POST', body: JSON.stringify({ uid }) })
+export type ScratchEntry = { text: string; revision: number; updated_at: string | null }
+export type ScratchData = { session_key: string; sections: string[]; drafts: Record<string, ScratchEntry> }
+export const getScratch = (sid: number) => api<ScratchData>(`/api/sessions/${sid}/scratch`)
+export const saveScratch = (sid: number, section: string, sessionKey: string, draft: Pick<ScratchEntry, 'text' | 'revision'>) =>
+  api<ScratchEntry>(`/api/sessions/${sid}/scratch/${encodeURIComponent(section)}`, {
+    method: 'PUT', body: JSON.stringify({ ...draft, session_key: sessionKey }),
+  })
 export const submitSession = (sid: number) =>
   api(`/api/sessions/${sid}/submit`, { method: 'POST' })
 // The practice page passes its session: before submission a kaoyan reveal then returns only that question's references.
 export const questionDetail = (uid: string, sid?: number) =>
   api(`/api/questions/${encodeURIComponent(uid)}${sid ? `?session=${sid}` : ''}`)
+export const listeningTiming = (paperKey: string, number: number) =>
+  api(`/api/papers/${encodeURIComponent(paperKey)}/listening-timing?number=${number}`)
+export const startListeningAlignment = (paperKey: string) =>
+  api(`/api/papers/${encodeURIComponent(paperKey)}/listening-timing`, { method: 'POST' })
+export const printMaterials = (paperKey: string) => api(`/api/papers/${encodeURIComponent(paperKey)}/print-materials`)
 export const addFavorite = (uid: string) =>
   api(`/api/favorites/${encodeURIComponent(uid)}`, { method: 'POST' })
 export const delFavorite = (uid: string) =>

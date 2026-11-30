@@ -1,7 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, deleteMark } from '../api'
 
-type Mark = { id: string; paper_key: string; section: string; passage_index: number; start_offset: number; end_offset: number; text: string; created_at: string }
+const COLORS = [
+  { value: 'yellow', label: '黄色', highlight: 'practice-marks' },
+  { value: 'blue', label: '蓝色', highlight: 'practice-marks-blue' },
+  { value: 'pink', label: '粉色', highlight: 'practice-marks-pink' },
+] as const
+type Color = typeof COLORS[number]['value']
+type Mark = {
+  id: string; paper_key: string; section: string; passage_index: number
+  start_offset: number; end_offset: number; text: string; created_at: string
+  color?: Color; word?: string | null; question_uid?: string
+}
+
+function vocabularyWord(text: string) {
+  const word = text.trim().toLowerCase().replace(/’/g, "'").replace(/[‐‑]/g, '-')
+  return word.length <= 60 && /^[a-z]+(?:['-][a-z]+)*$/.test(word) ? word : null
+}
 
 // Ignore interactive blank slots: their labels change as answers are selected.
 function textNodes(root: HTMLElement): Text[] {
@@ -57,7 +72,9 @@ function rangesForMark(root: HTMLElement, mark: Mark): Range[] {
   return ranges
 }
 
-export default function MarkableMaterial({ paper, section, children }: { paper: string; section: string; children: React.ReactNode }) {
+export default function MarkableMaterial({ paper, section, questionUid, onChange, children }: {
+  paper: string; section: string; questionUid?: string; onChange?: () => void; children: React.ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [marks, setMarks] = useState<Mark[]>([])
   const [pending, setPending] = useState<Mark | null>(null)
@@ -103,16 +120,19 @@ export default function MarkableMaterial({ paper, section, children }: { paper: 
     const root = ref.current
     const registry = (CSS as any).highlights
     const refresh = () => {
-      const ranges = marks.flatMap(mark => rangesForMark(root, mark))
-      registry.set('practice-marks', new (window as any).Highlight(...ranges))
+      for (const color of COLORS) {
+        const ranges = marks.filter(mark => (mark.color || 'yellow') === color.value).flatMap(mark => rangesForMark(root, mark))
+        registry.set(color.highlight, new (window as any).Highlight(...ranges))
+      }
     }
     refresh()
     // Explanations and their selectable text mount only when the user opens them.
     const observer = new MutationObserver(refresh)
     observer.observe(root, { childList: true, subtree: true, characterData: true })
-    return () => { observer.disconnect(); registry.delete('practice-marks') }
+    return () => { observer.disconnect(); COLORS.forEach(color => registry.delete(color.highlight)) }
   }, [marks, supported])
-  function capture() {
+  function capture(event: React.SyntheticEvent) {
+    if (event.target instanceof Element && event.target.closest('[data-save-mark], [data-mark-control]')) return
     const selection = window.getSelection(), root = ref.current
     if (!selection || selection.isCollapsed || !root || !selection.rangeCount) { setPending(null); setPopup(null); return }
     const originalRange = selection.getRangeAt(0)
@@ -139,16 +159,33 @@ export default function MarkableMaterial({ paper, section, children }: { paper: 
     const start = textOffset(target, range.startContainer, range.startOffset)
     const end = textOffset(target, range.endContainer, range.endOffset)
     const text = range.toString()
-    if (start === null || end === null || !text.trim() || text.length > 500) { setPending(null); setPopup(null); return }
+    if (start === null || end === null || end - start !== text.length || !text.trim() || text.length > 500) { setPending(null); setPopup(null); return }
     setError('')
-    setPending({ id: crypto.randomUUID(), paper_key: paper, section, passage_index: index, start_offset: start, end_offset: end, text, created_at: new Date().toISOString() })
+    setPending({ id: crypto.randomUUID(), paper_key: paper, section, passage_index: index, start_offset: start,
+      end_offset: end, text, created_at: new Date().toISOString(), question_uid: target.closest<HTMLElement>('[data-question-uid]')?.dataset.questionUid || questionUid })
     const rect = range.getBoundingClientRect()
-    setPopup({ x: Math.max(58, Math.min(window.innerWidth - 58, (rect.left + rect.right) / 2)), y: Math.max(8, rect.top - 44) })
+    const margin = Math.min(154, window.innerWidth / 2)
+    const center = (rect.left + rect.right) / 2
+    const y = rect.top > 50 ? rect.top - 47 : Math.min(window.innerHeight - 50, rect.bottom + 5)
+    setPopup({ x: Math.max(margin, Math.min(window.innerWidth - margin, center)), y: Math.max(8, y) })
   }
-  async function save() {
+  async function save(color: Color, vocabulary = false) {
     if (!pending || busy) return
     setBusy(true); setError('')
-    try { const added = await api('/api/marks', { method: 'POST', body: JSON.stringify(pending) }); setMarks(m => [...m, added]); setPending(null); setPopup(null); window.getSelection()?.removeAllRanges() }
+    try {
+      const existing = marks.find(mark => mark.passage_index === pending.passage_index
+        && mark.start_offset === pending.start_offset && mark.end_offset === pending.end_offset
+        && mark.text === pending.text && (mark.question_uid || undefined) === pending.question_uid)
+      if (existing) await updateStyle(existing.id, { color, vocabulary: vocabulary || undefined })
+      else {
+        const added = await api<Mark>('/api/marks', {
+          method: 'POST', body: JSON.stringify({ ...pending, color, word: vocabulary ? vocabularyWord(pending.text) : null }),
+        })
+        setMarks(m => [...m.filter(mark => mark.id !== added.id), added])
+        onChange?.()
+      }
+      setPending(null); setPopup(null); window.getSelection()?.removeAllRanges()
+    }
     catch { setError('标记保存失败，请重试。') }
     finally { setBusy(false) }
   }
@@ -156,8 +193,9 @@ export default function MarkableMaterial({ paper, section, children }: { paper: 
     if (deletingId) return
     setDeletingId(id); setError('')
     try {
-      await api(`/api/marks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      await deleteMark(id)
       setMarks(m => m.filter(x => x.id !== id))
+      onChange?.()
       setMarkPopup(current => {
         if (!current) return null
         const ids = current.ids.filter(value => value !== id)
@@ -166,6 +204,20 @@ export default function MarkableMaterial({ paper, section, children }: { paper: 
     }
     catch { setError('删除失败，请重试。') }
     finally { setDeletingId(null) }
+  }
+  async function updateStyle(id: string, style: { color?: Color; vocabulary?: boolean }) {
+    const next = await api<Mark>(`/api/marks/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(style),
+    })
+    setMarks(m => m.map(mark => mark.id === id ? next : mark))
+    onChange?.()
+  }
+  async function changeMark(id: string, style: { color?: Color; vocabulary?: boolean }) {
+    if (busy || deletingId) return
+    setBusy(true); setError('')
+    try { await updateStyle(id, style) }
+    catch { setError('标记更新失败，请重试。') }
+    finally { setBusy(false) }
   }
   function openMarkedText(event: React.MouseEvent<HTMLDivElement>) {
     const root = ref.current, target = event.target
@@ -181,16 +233,35 @@ export default function MarkableMaterial({ paper, section, children }: { paper: 
     const halfWidth = Math.min(180, Math.max(0, window.innerWidth / 2 - 12))
     setMarkPopup({ ids, x: Math.min(window.innerWidth - halfWidth - 12, Math.max(halfWidth + 12, event.clientX)), y: Math.max(12, Math.min(window.innerHeight - 120, event.clientY + 10)) })
   }
-  return <div ref={ref} onMouseUp={capture} onClickCapture={openMarkedText}>
-    <div className="mark-tools"><span>选中文本后标记；点击高亮可取消标记</span><button data-save-mark disabled={!pending || busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>
-      {marks.length > 0 && <details><summary>已标记 {marks.length}</summary><ul>{marks.map(m => <li key={m.id}><span>{m.text}</span><button disabled={!!deletingId} aria-label={`删除标记 ${m.text}`} onClick={() => remove(m.id)}>取消标记</button></li>)}</ul></details>}
+  function colors(onChoose: (color: Color) => void, current?: Color) {
+    return COLORS.map(color => <button key={color.value} type="button" title={`${color.label}标记`} aria-label={`${color.label}标记`}
+      aria-pressed={current ? color.value === current : undefined} className="mark-color"
+      data-color={color.value} data-save-mark disabled={busy || !!deletingId} onMouseDown={event => event.preventDefault()}
+      onClick={() => onChoose(color.value)}>{color.label}</button>)
+  }
+  return <div ref={ref} onMouseUp={capture} onTouchEnd={event => {
+    if (!(event.target instanceof Element && event.target.closest('button'))) capture(event)
+  }} onClickCapture={openMarkedText}>
+    <div className="mark-tools"><span>选中文本可标成黄、蓝、粉三色。选中一个英文单词可加入生词本。</span>
+      {marks.length > 0 && <details><summary>已标记 {marks.length}</summary><ul>{marks.map(m => <li key={m.id}>
+        <span><i className="mark-swatch" data-color={m.color || 'yellow'}/>{m.text}{m.word && <small> · 生词</small>}</span>
+        <button disabled={!!deletingId || busy} aria-label={`删除标记 ${m.text}`} onClick={() => remove(m.id)}>取消标记</button>
+      </li>)}</ul></details>}
       {!supported && <span>当前浏览器不支持文章内高亮，已保存内容可在标记列表中查看。</span>}
       {error && <span role="alert">{error}</span>}
     </div>
-    {pending && popup && <button className="mark-popup" data-save-mark style={{ left: popup.x, top: popup.y }} disabled={busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>}
-    {markPopup && <div className="mark-remove-popup" data-mark-control role="group" aria-label="取消标记" style={{ left: markPopup.x, top: markPopup.y }}>
+    {pending && popup && <div className="mark-palette" data-save-mark role="group" aria-label="标记选中内容" style={{ left: popup.x, top: popup.y }}>
+      {colors(color => void save(color))}
+      {vocabularyWord(pending.text) && <button className="mark-vocab" type="button" disabled={busy} onMouseDown={event => event.preventDefault()}
+        onClick={() => void save('pink', true)}>加入生词本</button>}
+    </div>}
+    {markPopup && <div className="mark-remove-popup" data-mark-control role="group" aria-label="编辑标记" style={{ left: markPopup.x, top: markPopup.y }}>
       {marks.filter(m => markPopup.ids.includes(m.id)).map(m => <div className="mark-remove-row" key={m.id}>
-        <span title={m.text}>{m.text}</span><button disabled={!!deletingId} aria-label={`取消标记 ${m.text}`} onClick={() => remove(m.id)}>{deletingId === m.id ? '取消中…' : '取消标记'}</button>
+        <span title={m.text}><i className="mark-swatch" data-color={m.color || 'yellow'}/>{m.text}{m.word && <small> · 生词</small>}</span>
+        <div className="mark-change-actions">{colors(color => void changeMark(m.id, { color }), m.color || 'yellow')}
+          {vocabularyWord(m.text) && <button type="button" disabled={busy || !!deletingId} onClick={() => void changeMark(m.id, { vocabulary: !m.word })}>{m.word ? '从生词本移除' : '加入生词本'}</button>}
+          <button type="button" disabled={busy || !!deletingId} aria-label={`取消标记 ${m.text}`} onClick={() => remove(m.id)}>{deletingId === m.id ? '取消中…' : '取消标记'}</button>
+        </div>
       </div>)}
       {error && <span role="alert">{error}</span>}
     </div>}
