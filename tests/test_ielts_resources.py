@@ -3,14 +3,69 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from hashlib import sha256
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import refresh_ielts
 import ielts_reading_review as reading
+import index_ielts_reading as indexing
 
 
 class ReadingEvidence(unittest.TestCase):
+    def test_all_reviewed_questions_have_bounded_regions_and_distinct_teaching_notes(self):
+        books = json.loads((indexing.SCRIPTS/"ielts_reading_map.json").read_text("utf8"))["books"]
+        directory = indexing.SCRIPTS/"ielts_reading_notes"
+        reasons, traps = set(), set()
+        for book in (9,14,18):
+            for test in range(1,5):
+                mid = f"cambridge-{book:02}-test-{test}"
+                notes = json.loads((directory/(mid+".json")).read_text("utf8"))
+                self.assertIn(notes["pdf_sha256"], books)
+                self.assertEqual(set(notes["questions"]), set(map(str,range(1,41))))
+                for n, note in notes["questions"].items():
+                    with self.subTest(material=mid, number=n):
+                        self.assertTrue(note["refs"])
+                        self.assertTrue(note["reason"] and note["trap"])
+                        self.assertNotIn(note["reason"], reasons)
+                        self.assertNotIn(note["trap"], traps)
+                        reasons.add(note["reason"])
+                        traps.add(note["trap"])
+                        for ref in note["refs"]:
+                            loc = notes["locations"][ref]
+                            self.assertRegex(loc["fingerprint"], r"^[0-9a-f]{24}$")
+                            self.assertTrue(loc["boxes"])
+                            for left,top,right,bottom in loc["boxes"]:
+                                self.assertTrue(0 <= left < right <= 1 and 0 <= top < bottom <= 1)
+        self.assertEqual(len(reasons), 480)
+
+    def test_changed_ocr_uses_verified_rectangles_in_the_correct_column(self):
+        left = {"t":"the measured effect","b":[.10,.25,.40,.28]}
+        right = {"t":"unrelated column","b":[.55,.25,.9,.28]}
+        spec = {"fingerprint":indexing.text_signature([left]),"boxes":[left["b"]]}
+        pages = {"7":[left,right]}
+        self.assertEqual(indexing.evidence("7:1",spec,pages)["quote"], left["t"])
+        pages["7"] = [right, {**left,"t":"the measur ed effect"}]
+        result = indexing.evidence("7:1",spec,pages)
+        self.assertEqual(result["quote"], "the measur ed effect")
+        self.assertEqual(result["boxes"], [left["b"]])
+
+    def test_a_different_pdf_cannot_inherit_page_highlights(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            file = root/"book.pdf"
+            file.write_bytes(b"first edition")
+            store = Mock(root=root)
+            store.asset.return_value = ({},file)
+            mid = "cambridge-09-test-1"
+            directory = root/"assets/reading-evidence"
+            directory.mkdir(parents=True)
+            data = {"material":mid,"sha256":sha256(file.read_bytes()).hexdigest(),"questions":{}}
+            (directory/(mid+".json")).write_text(json.dumps(data),encoding="utf8")
+            self.assertEqual(reading.read_edition(store,mid,{"question_asset":"pdf"}), data)
+            file.write_bytes(b"different edition")
+            self.assertEqual(reading.read_edition(store,mid,{"question_asset":"pdf"}), {})
+
     def test_same_paper_remains_closed_until_the_whole_round_finishes(self):
         first = {"material_id":"a", "cycle_id":"整卷 A", "status":"submitted","task":"reading","id":"r"}
         other = {**first,"material_id":"b","cycle_id":"分项","id":"b"}

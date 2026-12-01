@@ -15,38 +15,86 @@ window.cetReadingEvidence = (() => {
     const response=await fetch(path,init);
     const data=await response.json(); if(!response.ok)throw new Error(data.error||'无法读取阅读复盘'); return data;
   }
-  async function open(attempt,no,refresh) {
-    const path='/api/attempts/'+encodeURIComponent(attempt)+'/reading-evidence/'+Number(no);
-    const d=await request(path), old=d.saved||{};
-    const dialog=el('dialog'); dialog.setAttribute('aria-label','阅读证据与错因');
-    Object.assign(dialog.style,{width:'min(720px,92vw)',maxHeight:'85vh',overflow:'auto',borderRadius:'14px',padding:'20px',boxSizing:'border-box'});
-    dialog.append(el('h2','阅读证据与错因 · 第 '+no+' 题'),el('p',d.title+(d.passage?' · Passage '+d.passage:'')),
-      el('p','当时作答　'+(d.choice||'未答')+'　　可接受答案　'+d.accepted.join(' / ')),el('p',d.diagnosis));
-    const close=button('关闭阅读复盘',()=>dialog.close()); dialog.append(close);
-    const anchor=d.anchor;
-    if(anchor){
-      const judgment=d.accepted.includes('NOT GIVEN');
-      dialog.append(el('h3',anchor.kind==='checked'?(judgment?'已核对的相关上下文':'已核对的原文依据'):'原文检索线索'),
-        el('p','原卷 PDF 第 '+anchor.page+' 页'),el('blockquote',anchor.quote),el('p',anchor.reason));
-    }else dialog.append(el('p',d.passage?'已定位到本篇原卷。请对照题干，选出支持答案的原文。':'可查看本卷阅读原页。请找到题目所在篇目，选取自己的证据。'));
-    const pages=field(dialog,'原卷 PDF 页码',el('select'));
-    for(const p of d.pages){const opt=el('option','第 '+p.number+' 页');opt.value=p.number;pages.append(opt);}
-    pages.value=String(old.source_page||anchor?.page||d.pages[0].number);
-    const details=el('details');details.append(el('summary','展开原页图片和可复制文字'));
-    const image=el('img');image.alt='所选原卷页';image.style.maxWidth='100%';
-    const original=el('p');original.style.lineHeight='1.7';details.append(image,original);dialog.append(details);
-    function showPage(){
-      const p=d.pages.find(v=>String(v.number)===pages.value);
-      original.textContent=p?.text||'本页以原卷图片为准。';
-      if(p && details.open)image.src=p.image;
+  function pageSelect(parent,label,pages) {
+    const select=field(parent,label,el('select'));
+    pages.forEach(p=>select.append(new Option('PDF 第 '+p.number+' 页',String(p.number))));
+    return select;
+  }
+
+  function sourceViewer(dialog,pages,onManual) {
+    const select=pageSelect(dialog,'原卷 PDF 页码',pages);
+    const viewport=el('div');
+    viewport.tabIndex=0;
+    viewport.setAttribute('role','region');
+    viewport.setAttribute('aria-label','原卷高亮区域');
+    Object.assign(viewport.style,{overflow:'auto',height:'min(42vh,390px)',margin:'8px 0',border:'1px solid #aaa',background:'#fff'});
+    const sheet=el('div');
+    sheet.style.position='relative';
+    const image=el('img');
+    Object.assign(image.style,{width:'100%',display:'block',height:'auto',maxWidth:'none'});
+    const marks=el('div');
+    Object.assign(marks.style,{position:'absolute',inset:'0',pointerEvents:'none'});
+    marks.setAttribute('aria-hidden','true');
+    sheet.append(image,marks);
+    viewport.append(sheet);
+    const transcript=el('details');
+    const copy=el('p');
+    transcript.append(el('summary','查看本页可复制文字'),copy);
+    const status=el('p');
+    status.setAttribute('role','status');
+    dialog.append(viewport,status,transcript);
+    let active=null, current=null;
+    function center() {
+      if(!image.naturalWidth)return;
+      viewport.scrollTop=active?.boxes?.length?Math.max(0,active.boxes[0][1]*image.clientHeight-viewport.clientHeight*.24):0;
     }
-    pages.onchange=showPage;details.ontoggle=showPage;showPage();
+    function selectPage(number,ref,jump=false) {
+      current=pages.find(p=>p.number===Number(number));
+      if(!current)return;
+      active=ref;
+      select.value=String(current.number);
+      copy.textContent=current.text||'本页可直接查看原卷图像。';
+      marks.replaceChildren();
+      for(const [x,y,right,bottom] of ref?.boxes||[]) {
+        const rect=el('span');
+        Object.assign(rect.style,{position:'absolute',left:x*100+'%',top:y*100+'%',width:(right-x)*100+'%',height:(bottom-y)*100+'%',
+          background:'rgba(255,196,0,.30)',boxShadow:'inset 2px 0 #945b00'});
+        marks.append(rect);
+      }
+      image.alt='原卷 PDF 第 '+number+' 页'+(marks.childElementCount?'，已标出本题证据行':'');
+      status.textContent=marks.childElementCount?'黄色标出本题依据，可上下滚动查看前后文。':'';
+      if(image.dataset.page!==String(number)){
+        image.dataset.page=String(number);
+        image.src=current.image;
+      }
+      requestAnimationFrame(center);
+      if(jump)viewport.scrollIntoView({block:'nearest'});
+    }
+    image.addEventListener('load',center);
+    image.addEventListener('error',()=>{status.textContent='原页图像未能加载，请重新打开本题。';});
+    select.onchange=()=>{selectPage(Number(select.value),null);onManual();};
+    return {selectPage,center,selection:()=>({current,active})};
+  }
+
+  function mistakeForm(dialog,d,path,viewer,refresh) {
+    const old=d.saved||{};
+    dialog.append(el('h3','我的错因分析'));
     const cause=field(dialog,'这次错在哪里',el('select'));
-    cause.append(new Option('选择实际原因',''));for(const [k,v] of Object.entries(d.causes))cause.append(new Option(v,k));
+    cause.append(new Option('选择实际原因',''));
+    for(const [k,v] of Object.entries(d.causes))cause.append(new Option(v,k));
     cause.value=old.cause_code||'';
-    const quote=field(dialog,'我的原文证据',el('textarea'));quote.maxLength=1000;quote.value=old.evidence||'';
-    if(anchor && anchor.quote.length<=1000)dialog.append(button('采用上面的原文',()=>{pages.value=String(anchor.page);quote.value=anchor.quote;showPage();}));
+    const source=pageSelect(dialog,'我的摘录来自哪一页',d.pages);
+    source.value=String(old.source_page||d.anchor?.page||d.pages[0].number);
+    const quote=field(dialog,'我的原文证据',el('textarea'));
+    quote.maxLength=1000;quote.value=old.evidence||'';
     const manual=el('input');manual.type='checkbox';manual.checked=old.evidence_mode==='transcribed';
+    if(d.anchor)dialog.append(button('采用当前高亮原文',()=>{
+      const {current,active}=viewer.selection();
+      if(!active?.quote || active.quote.length>quote.maxLength){
+        status.textContent='请选择一处已核对的依据，或从本页文字中摘录。';return;
+      }
+      source.value=String(current.number);quote.value=active.quote;manual.checked=false;
+    }));
     const check=el('label');check.append(manual,document.createTextNode(' 我已对照原页图片手录这句'));dialog.append(check);
     const note=field(dialog,'当时为什么这样选',el('textarea'));note.maxLength=1500;note.value=old.reading_note||(!old.cause_code&&old.cause)||'';
     const action=field(dialog,'下次怎么判断',el('textarea'));action.maxLength=500;action.value=old.correction||'';
@@ -56,26 +104,94 @@ window.cetReadingEvidence = (() => {
       submit.disabled=true;
       try{
         const r=await request(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-          cause:cause.value,page:Number(pages.value),quote:quote.value,note:note.value,action:action.value,transcribed:manual.checked,version
+          cause:cause.value,page:Number(source.value),quote:quote.value,note:note.value,action:action.value,transcribed:manual.checked,version
         })});
         version=r.version;status.textContent='已保存到错题复练';await refresh();
       }catch(e){status.textContent=e.message;}finally{submit.disabled=false;}
     });
+    dialog.append(submit,status);
+  }
+
+  async function open(attempt,no,refresh) {
+    const path='/api/attempts/'+encodeURIComponent(attempt)+'/reading-evidence/'+Number(no);
+    const d=await request(path);
+    const dialog=el('dialog');dialog.setAttribute('aria-label','阅读证据与错因');
+    Object.assign(dialog.style,{width:'min(780px,95vw)',maxHeight:'90vh',overflow:'auto',borderRadius:'12px',padding:'clamp(12px,3vw,24px)',boxSizing:'border-box'});
+    const close=button('关闭阅读复盘',()=>dialog.close());
+    close.style.float='right';
+    dialog.append(close,el('h2','阅读复盘 · 第 '+no+' 题'),el('p',d.title+(d.passage?' · Passage '+d.passage:'')),
+      el('p','当时作答　'+(d.choice||'未答')+'　　交卷时可接受的答案　'+d.accepted.join(' / ')));
+    if(d.format_note)dialog.append(el('p',d.format_note));
+    if(d.diagnosis)dialog.append(el('p',d.diagnosis));
+    const group=d.group||[];
+    const chooser=el('div');
+    if(group.length)dialog.append(el('p','第 '+group[0].number+'–'+group[group.length-1].number+' 题顺序不限，每项只能用一次。点选答案可分别核对。'),chooser);
+    const analysis=el('section');
+    const links=el('div');
+    dialog.append(analysis,links);
+    const viewer=sourceViewer(dialog,d.pages,()=>{
+      excerpt.hidden=true;
+      Array.from(links.children).forEach(b=>b.setAttribute('aria-pressed','false'));
+    });
+    const excerpt=el('details'), quote=el('blockquote');
+    excerpt.append(el('summary','查看高亮处的提取文字'),quote); dialog.insertBefore(excerpt,links.nextSibling);
+    function showAnchor(a) {
+      analysis.replaceChildren(); links.replaceChildren();
+      if(!a){
+        analysis.append(el('p','这份原卷尚无逐题校订，以下是可查阅的原页。'));
+        excerpt.hidden=true;viewer.selectPage(d.pages[0].number,null);return;
+      }
+      const refs=a.refs||[{page:a.page,quote:a.quote,boxes:[]}];
+      analysis.append(el('h3','为什么选这个答案'),el('p',a.reason));
+      if(a.trap)analysis.append(el('h3','容易错在哪'),el('p',a.trap));
+      analysis.append(el('h3',d.accepted.includes('NOT GIVEN')?'相关原文与题干未交代的条件':'原卷证据'));
+      function showRef(ref,jump) {
+        excerpt.hidden=false;
+        quote.textContent=ref.quote||'请核对下方标出的原卷位置。';
+        viewer.selectPage(ref.page,ref,jump);
+        Array.from(links.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(refs[i]===ref)));
+      }
+      refs.forEach((r,i)=>{
+        const b=button((refs.length>1?'依据 '+(i+1)+' · ':'')+'查看原卷 PDF 第 '+r.page+' 页',()=>showRef(r,true));
+        links.append(b);
+      });
+      showRef(refs[0],false);
+    }
+    if(group.length) {
+      const choice=String(d.choice||'').trim().toLowerCase();
+      const first=group.find(x=>String(x.option).toLowerCase()===choice)||group.find(x=>x.number===Number(no));
+      function choose(x) {
+        Array.from(chooser.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(group[i]===x)));
+        showAnchor(x.anchor);
+      }
+      group.forEach(x=>chooser.append(button('核对 '+x.option,()=>choose(x))));
+      choose(first||group[0]);
+    } else showAnchor(d.anchor);
+    if(!d.correct)mistakeForm(dialog,d,path,viewer,refresh);
     const hide=async()=>{
       dialog.style.visibility='hidden';
       if(document.hidden)return;
       try{await request(path);if(!document.hidden)dialog.style.visibility='';}
       catch{dialog.close();}
     };
-    dialog.append(submit,status);document.body.append(dialog);
+    document.body.append(dialog);
     document.addEventListener('visibilitychange',hide);
     dialog.addEventListener('close',()=>{document.removeEventListener('visibilitychange',hide);dialog.remove();},{once:true});
     dialog.showModal();
+    requestAnimationFrame(viewer.center);
   }
   function grading(container,a){
     if(a?.task!=='reading')return;
-    for(const b of container.querySelectorAll('[data-error-review]'))b.textContent='阅读证据与错因';
+    for(const row of container.querySelectorAll('tbody tr')){
+      const existing=row.querySelector('[data-error-review]');
+      if(existing){existing.textContent='阅读证据与错因';continue;}
+      const number=row.cells[0]?.textContent;
+      if(!row.querySelector('.right')||!(/^\d+$/.test(number)))continue;
+      const b=el('button','查看原卷证据');b.type='button';b.className='u-btn secondary';b.dataset.errorReview=number;
+      row.cells[row.cells.length-1].append(b);
+    }
   }
+
   function list(container,reviews,attempts,refresh) {
     if(!container.dataset.readingGuard){
       container.dataset.readingGuard='1';

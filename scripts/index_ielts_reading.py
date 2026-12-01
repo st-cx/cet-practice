@@ -1,136 +1,127 @@
-"""Index text from personally supplied IELTS reading pages. Scanned pages use local English OCR."""
+"""Build per-question evidence from the reader's own PDFs and the reviewed location catalogue."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
-import tempfile
-import pymupdf
+
+from ielts_reading_layout import extract, write
+
+SCRIPTS = Path(__file__).resolve().parent
+# These three groups use TRUE/FALSE on the supplied question pages, YES/NO in the printed key.
+MIXED_INSTRUCTIONS = {
+    "cambridge-09-test-1": range(21, 27),
+    "cambridge-09-test-2": range(32, 38),
+    "cambridge-09-test-3": range(1, 9),
+}
 
 
-def page_text(job):
-    path, page, ocr = job
-    with pymupdf.open(path) as doc:
-        p = doc[page - 1]
-        raw = p.get_text(sort=True)
-        ordinary_lines=sum(bool(re.search(r"(?:[A-Za-z]+[ ,.-]{1,3}){5}",line)) for line in raw.splitlines())
-        if ordinary_lines >= 3:
-            return page, raw
-        if not ocr:
-            return page, ""
-        pix = p.get_pixmap(matrix=pymupdf.Matrix(1850/p.rect.width,1850/p.rect.width), colorspace=pymupdf.csGRAY)
-    result = subprocess.run([ocr, "stdin", "stdout", "-l", "eng", "--psm", "3"], input=pix.tobytes("png"),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=55,
-                            env={**os.environ, "OMP_THREAD_LIMIT":"1"})
-    return page, result.stdout.decode("utf-8", errors="replace")
+def text_signature(lines):
+    words = re.findall(r"[a-z0-9]+", " ".join(line["t"] for line in lines).lower())
+    return sha256(" ".join(words).encode()).hexdigest()[:24]
 
 
-def write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf8", delete=False) as f:
-        json.dump(data,f,ensure_ascii=False)
-    Path(f.name).replace(path)
+def key_signature(rows):
+    values = [(r["number"], r["source_answer"], r.get("group", "")) for r in rows]
+    return sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
 
 
-def extract(engine, cache, ocr):
-    catalog=json.loads((engine/"materials_catalog.json").read_text("utf-8-sig"))
-    digests={}
-    for m in catalog["materials"]:
-        asset=catalog["assets"][m["sections"]["reading"]["question_asset"]]
-        pdf=(engine/asset["path"]).resolve()
-        if pdf not in digests: digests[pdf]=sha256(pdf.read_bytes()).hexdigest()
-        dest=cache/(m["id"]+".json")
-        old=json.loads(dest.read_text("utf8")) if dest.is_file() else {}
-        if old.get("sha256")==digests[pdf] and old.get("extraction")==2 and (old.get("ocr") or not ocr):continue
-        with ThreadPoolExecutor(4) as pool:
-            text=dict(pool.map(page_text,[(pdf,n,ocr) for n in asset["pages"]]))
-        write(dest,{"sha256":digests[pdf],"pages":text,"extraction":2,"ocr":bool(ocr)})
+def evidence(ref, spec, pages):
+    page, first, last = re.fullmatch(r"(\d+):(\d+)(?:-(\d+))?", ref).groups()
+    lines = pages[page]
+    region = lines[int(first)-1:int(last or first)]
+    # The page geometry was reviewed against this exact PDF. A different OCR version
+    # may split a line or spell it differently. Do not substitute unrelated text.
+    if text_signature(region) != spec["fingerprint"]:
+        region = [line for line in lines if inside_region(line["b"], spec["boxes"])]
+    return {"page":int(page), "quote":" ".join(line["t"] for line in region), "boxes":spec["boxes"]}
 
 
-def clean(text):
-    lines=[]
-    for line in text.splitlines():
-        line=line.strip()
-        if not line or "hujiang.com" in line.lower() or re.search(r"[\u4e00-\u9fff]{3}",line) or line.isdigit(): continue
-        lines.append(" ".join(line.split()))
-    return "\n".join(lines)
+def inside_region(box, boxes):
+    x, y = (box[0]+box[2])/2, (box[1]+box[3])/2
+    return any(left <= x <= right and top <= y <= bottom for left,top,right,bottom in boxes)
 
 
-def sentence(text,start,end):
-    left=list(re.finditer(r"[.!?][\"’”']?\s+",text[:start]))
-    right=re.search(r"[.!?](?=\s|$)",text[end:])
-    return text[left[-1].end() if left else 0:end+right.end() if right else len(text)].strip()
-
-
-def checked_anchor(text,info):
-    spans=list(re.finditer(r"[a-z0-9]+",text,re.I|re.ASCII))
-    n=info["words"]
-    matches=[]
-    for i in range(len(spans)-n+1):
-        key=" ".join(m[0].lower() for m in spans[i:i+n])
-        if sha256(key.encode()).hexdigest()[:24]==info["fingerprint"]:
-            matches.append(sentence(text,spans[i].start(),spans[i+n-1].end()))
-    if len(matches)==1: return {"page":info["page"],"quote":matches[0],"reason":info["reason"],"kind":"checked"}
-    return None
-
-
-def build(engine,cache,out):
-    maps=json.loads(Path(__file__).with_name("ielts_reading_map.json").read_text("utf8"))
-    catalog=json.loads((engine/"materials_catalog.json").read_text("utf-8-sig"))
-    counts={"questions":0,"checked":0,"clue":0}
+def build(engine, cache, out, align_judgments=False):
+    catalog_file = engine/"materials_catalog.json"
+    before = catalog_file.read_bytes()
+    catalog = json.loads(before.decode("utf-8-sig"))
+    known = json.loads((SCRIPTS/"ielts_reading_map.json").read_text("utf8"))["books"]
+    counts = {"papers":0, "questions":0, "references":0, "new_answer_forms":0}
     for material in catalog["materials"]:
-        mid=material["id"]
-        src=json.loads((cache/(mid+".json")).read_text("utf8"))
-        layout=maps["books"].get(src["sha256"])
-        if not layout: continue
-        starts=layout["starts"][material["test"]-1]
-        section=material["sections"]["reading"]
-        physical=section["source_pages"]
-        pages={str(p):clean(src["pages"][str(p)]) for p in physical}
-        questions={}
+        mid = material["id"]
+        if not re.fullmatch(r"cambridge-\d+-test-\d+", mid):
+            continue
+        edition = SCRIPTS/"ielts_reading_notes"/(mid+".json")
+        if not edition.is_file():
+            continue
+        notes = json.loads(edition.read_text("utf8"))
+        local = json.loads((cache/(mid+".json")).read_text("utf8"))
+        digest = local["sha256"]
+        if notes["pdf_sha256"] != digest or digest not in known:
+            raise ValueError(f"{mid} 的 PDF 版本与逐题校订版不同")
+        section = material["sections"]["reading"]
+        if key_signature(section["answers"]) != notes["key_sha256"]:
+            raise ValueError(f"{mid} 的题号或答案来源与校订版不同")
+        if set(notes["questions"]) != {str(n) for n in range(1, 41)}:
+            raise ValueError(f"{mid} 需要完整的 40 题解析")
+        physical = section["source_pages"]
+        positions = local["pages"]
+        texts = {str(p):" ".join(line["t"] for line in positions[str(p)]) for p in physical}
+        starts = known[digest]["starts"][material["test"]-1]
+        locations = {ref:evidence(ref,spec,positions) for ref,spec in notes["locations"].items()}
+        questions = {}
         for q in section["answers"]:
-            no=q["number"]; idx=0 if no<=13 else 1 if no<=26 else 2
-            last=(starts[idx+1]-1) if idx<2 else physical[-1]
-            if mid=="cambridge-09-test-4" and idx==0: last+=1
-            span=list(range(starts[idx],last+1))
-            item={"passage":idx+1,"pages":span,"anchor":None}
-            info=maps["reviewed"].get(mid,{}).get(str(no))
-            if info:
-                item["anchor"]=checked_anchor(" ".join(pages[str(info["page"])].split()),info)
-                if not item["anchor"]: raise ValueError(f"原文摘句与已核对版本不一致: {mid} {no}")
-            elif q["type"]=="completion":
-                words=q.get("accepted") or q.get("answers") or []
-                hits=set()
-                for page in span:
-                    raw=pages[str(page)]
-                    # Stop before exercises on a mixed page. Later question pages can contain text copied from the passage.
-                    if page>span[0]+1: break
-                    raw=re.split(r"(?im)^Questions?\s+\d+\s*[-~—–]\s*\d+\b",raw)[0]
-                    body=" ".join(raw.split())
-                    for word in words:
-                        if not re.fullmatch(r"[A-Za-z][A-Za-z '-]{2,45}",word): continue
-                        for m in re.finditer(r"(?<!\w)"+re.escape(word)+r"(?!\w)",body,re.I):
-                            excerpt=sentence(body,m.start(),m.end())
-                            if 15 < len(excerpt)<650: hits.add((page,excerpt))
-                if len(hits)==1:
-                    page,excerpt=hits.pop()
-                    item["anchor"]={"page":page,"quote":excerpt,"kind":"clue","reason":"此处含有参考答案用词。请核查题干的对象和限定条件。"}
-            if item["anchor"]:counts[item["anchor"]["kind"]]+=1
-            counts["questions"]+=1;questions[str(no)]=item
-        write(out/(mid+".json"),{"material":mid,"sha256":src["sha256"],"texts":pages,"questions":questions})
-    print(counts)
+            number = q["number"]
+            no = str(number)
+            passage = 0 if number <= 13 else 1 if number <= 26 else 2
+            last = starts[passage+1]-1 if passage < 2 else physical[-1]
+            if mid == "cambridge-09-test-4" and passage == 0:
+                last += 1  # The end of passage one shares a page with the following section.
+            pages = [p for p in physical if starts[passage] <= p <= last]
+            note = notes["questions"][no]
+            refs = [locations[ref] for ref in note["refs"]]
+            if not refs or any(ref["page"] not in pages or not ref["boxes"] for ref in refs):
+                raise ValueError(f"{mid} 第 {no} 题的依据超出本篇")
+            item = {"passage":passage+1,"pages":pages,"anchor":{
+                "kind":"checked","page":refs[0]["page"],"quote":refs[0]["quote"],
+                "reason":note["reason"],"trap":note["trap"],"refs":refs}}
+            if q.get("group"):
+                item["group"] = q["group"]
+                item["option"] = q["source_answer"]
+            if number in MIXED_INSTRUCTIONS.get(mid, ()):
+                item["format_note"] = "本地题面使用 TRUE / FALSE，书末答案使用 YES / NO。两处的肯定、否定分别对应，NOT GIVEN 相同。"
+                alternate = {"YES":"TRUE","NO":"FALSE"}.get(q["source_answer"])
+                if align_judgments and alternate and alternate not in q["accepted"]:
+                    q["accepted"].append(alternate)
+                    counts["new_answer_forms"] += 1
+            questions[no] = item
+            counts["references"] += len(refs)
+        write(out/(mid+".json"), {"format":2,"material":mid,"sha256":digest,"texts":texts,"questions":questions})
+        counts["papers"] += 1
+        counts["questions"] += len(questions)
+    if counts["new_answer_forms"]:
+        if catalog_file.read_bytes() != before:
+            raise RuntimeError("判分目录在生成期间已更新，请重新运行")
+        backup = catalog_file.with_name(catalog_file.name+".before-reading-formats")
+        if not backup.exists():
+            with backup.open("xb") as handle:
+                handle.write(before)
+        write(catalog_file, catalog)
+    return counts
 
 
-if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--engine",required=True,type=Path)
-    p.add_argument("--cache",required=True,type=Path)
-    p.add_argument("--output",type=Path)
-    p.add_argument("--tesseract",default=shutil.which("tesseract"))
-    args=p.parse_args()
-    extract(args.engine,args.cache,args.tesseract)
-    if args.output:build(args.engine,args.cache,args.output)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", required=True, type=Path)
+    parser.add_argument("--cache", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--tesseract", default=shutil.which("tesseract"))
+    parser.add_argument("--align-judgments", action="store_true", help="同时校准本地题面与书末答案格式不同的三组新作答")
+    args = parser.parse_args()
+    if args.align_judgments and not args.output:
+        parser.error("--align-judgments 需要同时指定 --output")
+    extract(args.engine, args.cache, args.tesseract)
+    if args.output:
+        print(build(args.engine, args.cache, args.output, args.align_judgments))

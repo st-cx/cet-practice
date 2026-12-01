@@ -29,13 +29,17 @@ python scripts/index_ielts_library.py --books "<剑桥书籍目录>" --output re
 
 在「我的错因分析」选择这次实际遇到的问题，例如没认出同义改写、忽略限定或推断错误。可采用提示中的引文或自己从上下文摘一句，再写下当时为什么选错、下次如何判断。错因随每次作答保存，错题本可按错因筛选并重做，备份和恢复会保留这些记录。同一套卷的阅读正在严格模考时，交卷后才开放复盘。
 
-雅思在阅读交卷结果逐题点「阅读证据与错因」，保存后可从「错题复练」按错因回看。第 9、14、18 册的 12 套在线卷可定位到对应篇目的原页图片和文字。第 9 册 Test 1 第一篇已核对 13 道题的引文和判断理由。遇到 NOT GIVEN 会指出题干里缺乏依据的信息。其他题依资料显示参考答案用词的检索线索，或从该篇原页自行摘录。错因附在原有复练条目上，复测日期和历次复测继续沿用。
+剑桥雅思第 9、14、18 册共 12 套、36 篇、480 道阅读题，每题都有中文选答理由和具体易错点。交卷后，错题点「阅读证据与错因」，答对但没把握的题点「查看原卷证据」。打开即看到本机原卷的高亮行。跨页依据可分别点开，顺序不限的成组题可逐项核对。NOT GIVEN 题会讲清原文说到了哪里，以及题干额外增加了哪个条件。
+
+错题可点「采用当前高亮原文」，选择自己的错因，写下下次如何判断，然后从「错题复练」按错因回看。整卷模考须完成本轮所有部分，同卷限时阅读须交卷后才能查证据。
 
 为本地雅思四项服务生成阅读索引时，需要 PyMuPDF，扫描本还会用到本机的 Tesseract 英文识别。先按上方说明安装雅思接入脚本，再运行下面的命令，最后重启四项服务。索引和本机摘录都保存在个人材料目录。
 
 ```shell
-python scripts/index_ielts_reading.py --engine "<雅思四项目录>" --cache "<个人缓存目录>" --output "<雅思四项目录>/assets/reading-evidence"
+python scripts/index_ielts_reading.py --engine "<雅思四项目录>" --cache "<个人缓存目录>" --output "<雅思四项目录>/assets/reading-evidence" --align-judgments
 ```
+
+第 9 册 Test 1 第 21–26 题、Test 2 第 32–37 题、Test 3 第 1–8 题，本地题面与书末答案的判断词不同。`--align-judgments` 为这三组新作答增补相应的 TRUE / FALSE 写法，首次修改时备份原判分目录。程序会核验 PDF 和答案目录版本。仓库提供定位坐标与中文解析，原页图像和英文摘录由本地材料产生。
 
 ## 打开试卷后怎么用
 
@@ -112,7 +116,7 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 
 ## 后续改进方向
 
-1. **扩展雅思逐题证据。** 逐篇核对题干、同义改写和干扰项，优先补全已经能定位原卷、尚待补充判断理由的题目。[ShepiTT 真题系统与校对记录](https://github.com/ShepiTT/CET_practice_questions)
+1. **扩展到更多册次。** 新册接入时，按第 9、14、18 册的方式同时核对题面、书末答案和原页依据。[ShepiTT 真题系统与校对记录](https://github.com/ShepiTT/CET_practice_questions)
 2. **让作文和翻译可以交卷后改稿。** 首稿保留交卷时的文字，二稿另存，两稿并排显示改动和自己的修改理由。[Cambridge Write & Improve 的修订流程](https://help.writeandimprove.com/en/articles/1104439-how-can-write-improve-help-me-improve-my-english-writing)
 
 ## 项目来源与许可

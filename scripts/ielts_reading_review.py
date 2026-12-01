@@ -1,5 +1,7 @@
 """Local IELTS v9 reading debrief. Invoked after the host server's origin check."""
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -12,6 +14,27 @@ CAUSES = {"locate":"定位段落错误","paraphrase":"没认出同义改写","ju
 
 def compact(text):
     return " ".join(text.split())
+
+
+@lru_cache(maxsize=12)
+def pdf_digest(path, modified, size):
+    with open(path, "rb") as pdf:
+        digest = sha256()
+        for block in iter(lambda: pdf.read(1024 * 1024), b""):
+            digest.update(block)
+        return digest.hexdigest()
+
+
+def read_edition(store, mid, section):
+    file = store.root/"assets"/"reading-evidence"/(mid+".json")
+    if not file.is_file():
+        return {}
+    _, pdf = store.asset(section["question_asset"])
+    stat = pdf.stat()
+    index = json.loads(file.read_text("utf8"))
+    if index.get("material") == mid and index.get("sha256") == pdf_digest(str(pdf), stat.st_mtime_ns, stat.st_size):
+        return index
+    return {}
 
 
 def locked_materials(attempts):
@@ -64,11 +87,13 @@ def dispatch(handler, attempt_id, number):
         if mid in locked_materials(store.all("attempt")):
             return handler.respond({"error":"限时作答进行中，完成后可复盘这篇阅读"},409)
         graded=next((x for x in (attempt.get("grading") or {}).get("details",[]) if x.get("number")==number),None)
-        if not graded or graded.get("correct") is not False:
-            return handler.respond({"error":"本次作答没有这道已判错的题"},404)
+        if not graded or type(graded.get("correct")) is not bool:
+            return handler.respond({"error":"本次作答没有这道已判分的题"},404)
+        correct = graded["correct"]
+        if handler.command == "PUT" and correct:
+            return handler.respond({"error":"这道题已答对，可查看原卷证据"},409)
         section=store.material(mid)["sections"]["reading"]
-        file=store.root/"assets"/"reading-evidence"/(mid+".json")
-        index=json.loads(file.read_text("utf8")) if file.is_file() else {}
+        index=read_edition(store, mid, section)
         item=index.get("questions",{}).get(str(number),{})
         asset_pages=section.get("source_pages") or []
         pages=item.get("pages") or asset_pages
@@ -80,8 +105,15 @@ def dispatch(handler, attempt_id, number):
         old=max(related,key=lambda r:r.get("reading_updated_at") or r.get("created_at",""),default=None)
         version=(old.get("reading_updated_at") or old.get("created_at")) if old else None
         if handler.command in {"GET","HEAD"}:
+            group = [{"number":int(no),"option":row.get("option"),"anchor":row["anchor"]}
+                     for no,row in index.get("questions",{}).items()
+                     if item.get("group") and row.get("group")==item["group"]]
+            summary = None if correct else diagnosis(graded)
+            if group and not correct and str(graded.get("answer","")).upper() in [s.upper() for s in graded["accepted"]]:
+                summary = "这项属于正确答案，但已在同一组的另一格使用。同一项只能得一次分。"
             return handler.respond({"number":number,"title":attempt.get("material_title") or store.material(mid)["title"],
-                "choice":graded.get("answer"),"accepted":graded.get("accepted",[]),"diagnosis":diagnosis(graded),
+                "correct":correct,"choice":graded.get("answer"),"accepted":graded.get("accepted",[]),"diagnosis":summary,
+                "group":group,"format_note":item.get("format_note"),
                 "passage":item.get("passage"),"anchor":item.get("anchor"),"pages":available,
                 "causes":CAUSES,"saved":old,"version":version})
         if handler.command!="PUT": return handler.respond({"error":"请求方式不正确"},405)
