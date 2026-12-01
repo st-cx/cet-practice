@@ -137,6 +137,35 @@ class BackendRegressions(unittest.TestCase):
         self.assertEqual(len(self.ok("GET", f"/api/sessions/{sid}")["session"]["scope"]), 1)
         self.assertEqual(sum(s["correct"] for s in result["per_section"].values()), result["correct"])
 
+    def test_vocabulary_example_masks_repeats_and_respects_word_boundaries(self):
+        found = api.vocabulary.example_in("The artist studies art. Art changes our idea of art.", "art")
+        self.assertEqual(found["prompt"], "The artist studies ____.")
+        repeated = api.vocabulary.example_in("We can’t see what they can't see.", "can't")
+        self.assertEqual(repeated["prompt"], "We ____ see what they ____ see.")
+        self.assertIsNone(api.vocabulary.example_in("Likely livelihoods.", "live"))
+        self.assertIsNone(api.vocabulary.example_in("art", "art"))
+
+    def test_marked_question_examples_lock_during_strict_test(self):
+        paper = "cet4-2025-12-2"
+        q = self.conn.execute("SELECT * FROM questions WHERE paper_key=? AND section='reading1' AND q_no=46",
+                              (paper,)).fetchone()
+        word = "advertising"
+        offset = q["stem"].lower().index(word)
+        mark = {"id": str(uuid.uuid4()), "paper_key": paper, "section": "reading1", "passage_index": 5600,
+                "start_offset": offset, "end_offset": offset + len(word), "text": word, "word": word,
+                "created_at": "2025-12-22T12:00:00", "question_uid": q["uid"]}
+        self.ok("POST", "/api/marks", mark)
+        path = f"/api/marks/{mark['id']}/example"
+        original = self.ok("GET", path)["example"]
+        self.assertEqual(original["sentence"], q["stem"])
+        self.assertEqual(original["prompt"], q["stem"].replace(word, "____"))
+        self.assertEqual(original["source"], "题干")
+        body = {"paper_key": paper, "sections": ["reading1"], "strict_minutes": 10}
+        sid = self.ok("POST", "/api/sessions/section-test", body)["session_id"]
+        self.assertEqual(self.request("GET", path)[0], 409)
+        self.ok("POST", f"/api/sessions/{sid}/submit")
+        self.assertEqual(self.ok("GET", path)["example"], original)
+
     def test_wrong_book_requires_unassisted_correct_answer(self):
         first = self.redo()
         self.save(first, {self.uid: self.wrong})

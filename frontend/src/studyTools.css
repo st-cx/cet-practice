@@ -137,6 +137,29 @@ button.mark-color[aria-pressed='true'] { box-shadow: inset 0 0 0 1px #263552; }
 .vocabulary-source + .vocabulary-source { border-top: 1px solid var(--border); }
 .history-test-details span { display: block; }
 
+.listening-study { max-width: 52rem; margin: 0 auto; }
+.listening-range, .recall-panel header, .recall-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.listening-range { margin: 0 0 1rem; }
+.recall-panel { margin: 1rem 0; }
+.card.recall-panel { padding: clamp(.9rem, 3vw, 1.5rem); }
+.recall-panel header { justify-content: space-between; }
+.recall-panel h3 { margin: 0; }
+.recall-progress { color: var(--muted); font-variant-numeric: tabular-nums; }
+.recall-card { display: grid; justify-items: start; gap: .8rem; }
+.recall-card label { width: 100%; display: grid; gap: .35rem; }
+.recall-card input, .recall-card textarea { width: 100%; box-sizing: border-box; }
+.recall-card textarea { resize: vertical; }
+.recall-card blockquote { margin: 0; padding: .7rem 1rem; border-left: 3px solid var(--primary); background: var(--surface-2); }
+.recall-card blockquote, .recall-feedback p { font: 1.12rem/1.65 var(--font-read); overflow-wrap: anywhere; }
+.recall-feedback { padding: .75rem 1rem; background: var(--surface-2); border-radius: var(--radius-sm); }
+.recall-feedback ul { padding-left: 1.25rem; }
+.recall-card p { margin: 0; }
+.frequency-list { margin-top: 1.1rem; border-top: 1px solid var(--border); padding-top: .8rem; }
+.frequency-list summary { cursor: pointer; }
+.frequency-list ol { padding-left: 1.6rem; }
+.frequency-list li { padding: .45rem 0; }
+.frequency-list small { color: var(--muted); }
+
 @media (max-width: 560px) {
   .attempt-clock { position: relative; }
   .clock-target { position: static; }

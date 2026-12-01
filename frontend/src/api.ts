@@ -58,6 +58,9 @@ export const questionDetail = (uid: string, sid?: number) =>
   api(`/api/questions/${encodeURIComponent(uid)}${sid ? `?session=${sid}` : ''}`)
 export const listeningTiming = (paperKey: string, number: number) =>
   api(`/api/papers/${encodeURIComponent(paperKey)}/listening-timing?number=${number}`)
+export type VocabularyExample = { sentence: string; prompt: string; source: string }
+export const vocabularyExample = (markId: string, signal: AbortSignal) =>
+  api<{ example: VocabularyExample | null }>(`/api/marks/${encodeURIComponent(markId)}/example`, { signal })
 export const startListeningAlignment = (paperKey: string) =>
   api(`/api/papers/${encodeURIComponent(paperKey)}/listening-timing`, { method: 'POST' })
 export const printMaterials = (paperKey: string) => api(`/api/papers/${encodeURIComponent(paperKey)}/print-materials`)

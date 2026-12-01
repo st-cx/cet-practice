@@ -146,6 +146,8 @@ export default function Papers() {
     {(Object.keys(p.question_counts || {}).some(section => section !== 'listening' && p.question_counts[section].n) || p.has_audio) &&
       <button className="restart-link" disabled={!!busy || switching} onClick={() => setSectionTestPaper(p)}
         aria-label={`专项测试：${paperTitle(p)}`}>专项测试</button>}
+    {p.mock && p.has_audio && p.question_counts?.listening?.n > 0 &&
+      <Link className="restart-link" aria-label={`听力精听：${paperTitle(p)}`} to={`/listening/${encodeURIComponent(p.paper_key)}`}>听力精听</Link>}
     {p.mock && <Link className="restart-link" aria-label={`原卷与答题纸：${paperTitle(p)}`} to={`/print/${encodeURIComponent(p.paper_key)}`}>原卷与答题纸</Link>}
     {p.mock?.active_id ? <button className="restart-link" disabled={!!busy || switching}
       onClick={() => nav(`/mock/${p.mock.active_id}`)} aria-label={`继续模考：${paperTitle(p)}`}>继续模考</button>

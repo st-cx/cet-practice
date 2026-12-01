@@ -1,5 +1,7 @@
 # Third-party notices
 
+The 360 entries in `frontend/src/cet4Frequency.json` were selected and divided into twelve days using document and term frequencies from [yiyisheh/CET4-vocabulary](https://github.com/yiyisheh/CET4-vocabulary). Its [MIT license](third_party_licenses/CET4-vocabulary-MIT.txt) is included. Pronunciations and Chinese definitions were adapted from [exam-data/CETVocabulary](https://github.com/exam-data/CETVocabulary) with separators reformatted. The resulting word data is distributed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
 This release bundles a Python runtime, selected Python server libraries, and a compiled React interface. The following list includes runtime and build-tool distributions from the clean build environment. Development tools are not all bundled into the executable. Their original license texts are preserved in third_party_licenses/.
 
 | Distribution | Version | License |

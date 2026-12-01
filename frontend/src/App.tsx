@@ -1,9 +1,10 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import Papers from './pages/Papers'
 import Practice from './pages/Practice'
 import MockExam from './pages/MockExam'
 import PaperFiles from './pages/PaperFiles'
+import ListeningStudy from './pages/ListeningStudy'
 import Review from './pages/Review'
 import Report from './pages/Report'
 import Backup from './pages/Backup'
@@ -12,6 +13,7 @@ import ThemeToggle from './components/ThemeToggle'
 import { saveExam } from './exam'
 
 const BRAND = '英语研习室'
+const FrequencyWords = lazy(() => import('./pages/FrequencyWords'))
 const NAV: { to: string; label: string; short: string; icon: IconName }[] = [
   { to: '/', label: '试卷库', short: '试卷', icon: 'grid' },
   { to: '/review', label: '复习空间', short: '复习', icon: 'review' },
@@ -29,7 +31,7 @@ export default function App() {
   const { pathname } = useLocation()
   const mockExam = pathname.startsWith('/mock/')
   const practicing = mockExam || pathname.startsWith('/practice/')
-  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
+  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname === '/cet4-words' ? '四级高频词' : pathname.startsWith('/listening/') ? '听力精听' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
   useEffect(() => { document.title = `${title} · ${BRAND}`; window.scrollTo(0, 0) }, [pathname, title])
   return <div className={`app${practicing ? ' is-practicing' : ''}`}>
     <a className="skip-link" href="#main-content" onClick={e => {
@@ -62,7 +64,9 @@ export default function App() {
         <Route path="/practice/:sid" element={<Practice key={pathname}/>}/>
         <Route path="/mock/:sid" element={<MockExam key={pathname}/>}/>
         <Route path="/print/:key" element={<PaperFiles/>}/>
+        <Route path="/listening/:key" element={<ListeningStudy key={pathname}/>}/>
         <Route path="/review" element={<Review/>}/>
+        <Route path="/cet4-words" element={<Suspense fallback={<p role="status">正在打开词卡…</p>}><FrequencyWords/></Suspense>}/>
         <Route path="/report" element={<Report/>}/>
         <Route path="/backup" element={<Backup/>}/>
         <Route path="*" element={<div className="empty-state"><Icon name="book" size={36}/><h3>这个页面暂时找不到</h3><NavLink to="/" className="button primary">返回试卷库</NavLink></div>}/>

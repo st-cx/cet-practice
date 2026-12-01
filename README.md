@@ -14,6 +14,9 @@
 | **控制普通练习节奏** | 在作答页切换「正计时 / 倒计时」。普通倒计时可设置目标用时，到点提醒后可以继续答题。模考切换计时显示时仍按原定截止时间交卷。 |
 | **写草稿、画重点** | 点作答页右下角的「草稿记录」，按本次作答和题型自动保存。选中文字可标成黄、蓝、粉三色，选中一个英文单词可加入「生词本」。 |
 | **回看生词和听力错题** | 在「复习空间」从生词回到原题，或定位关联错题。打开听力错题后，已对齐的句子可单句播放或循环，也可播放整段录音。 |
+| **逐句听写并重练错句** | 在有音频的试卷点「听力精听」，或从一道听力错题点「开始逐句听写」。选择篇目，听原声后输入英文，核对漏写、多写和写错的词。本轮结束可只重练错句。已对齐的句子可听写，其余篇目可按篇回听。 |
+| **用真题练自己的生词** | 在四、六级「复习空间 → 生词本」点「真题例句填词」。可以先搜索缩小范围，练习会从标记所在的题目或材料里找同词例句。模考中的对应题型在交卷后可练。 |
+| **12 天过一遍四级高频词** | 选「英语四级 → 复习空间 → 生词本 → 四级高频词 · 12 天」。每天 30 词，按中文释义默写，可继续未测词、重练错词，以及复测前一天和前三天的词。 |
 | **在纸上作答** | 在试卷库打开「原卷与答题纸」。已配置的原卷可查看或下载，A4 练习答题纸可直接打印或另存为 PDF。 |
 
 客观题按题库中的参考答案判分。写作和翻译可对照参考内容自评。
@@ -70,10 +73,19 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 
 换电脑或升级旧工作台前，可在「备份与恢复」导出学习记录，再在新工作台导入。保持公开题库种子和个人作答数据库使用各自的文件。
 
+12 天词卡的学习日和掌握情况保存在当前浏览器。换设备时，在词卡的「进度迁移与词表来源」导出和导入词卡进度。原离线版也可在「词表来源和用法」里导出已有标记。个人生词填词、听写的首答与重练统计按本轮显示。
+
 需要为有音频的试卷生成时间索引时，可准备带 `faster-whisper` 的 Python 环境和本地 `faster-whisper-medium` 模型缓存。将 `CET_ALIGNMENT_PYTHON` 指向该环境的 Python，并将 `CET_ALIGNMENT_SCRIPT` 指向 `scripts/align_cet_listening.py`，即可从听力错题页发起本地对齐。[听力对齐脚本](scripts/align_cet_listening.py)
+
+## 后续改进方向
+
+1. **让阅读错题能回到证据句。** 先为一套卷逐题核对题干、原文段落、同义替换和出处页码。学习者点错题后应能看到完整上下文，隔天可以遮住提示再答一次。[我不是考神](https://github.com/onewhitethreee/wobushikaoshen) · [ShepiTT 真题系统与校对记录](https://github.com/ShepiTT/CET_practice_questions)
+2. **让作文和翻译可以交卷后改稿。** 首稿保留交卷时的文字，二稿另存，两稿并排显示改动和自己的修改理由。[Cambridge Write & Improve 的修订流程](https://help.writeandimprove.com/en/articles/1104439-how-can-write-improve-help-me-improve-my-english-writing)
 
 ## 项目来源与许可
 
 本分支基于原作者的 CET Practice。感谢原项目贡献者和 Linux Do 社区。[上游仓库](https://github.com/o-Sakurajimamai-o/cet-practice) · [Linux Do 社区](https://linux.do/)
 
 试题、音频、解析及 PDF 的权利归各自权利人。[权利与许可](LICENSE-NOTICE.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
+
+12 天词表按 2021–2025 年四级真题的跨卷词频筛选，音标与释义来自 CETVocabulary。筛选、重排后的 360 词数据使用 CC BY-NC-SA 4.0。[真题词频](https://github.com/yiyisheh/CET4-vocabulary) · [词典来源](https://github.com/exam-data/CETVocabulary) · [词表许可](https://creativecommons.org/licenses/by-nc-sa/4.0/)

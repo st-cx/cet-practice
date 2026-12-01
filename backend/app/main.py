@@ -26,7 +26,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cet_media, db, kaoyan, mock_exam, study_tools
+from . import cet_media, db, kaoyan, mock_exam, study_tools, vocabulary
 
 PROJECT = Path(os.environ.get("CET6_PROJECT_DIR", Path(__file__).resolve().parents[2]))
 ROOT = Path(os.environ.get("CET_RESOURCE_ROOT", os.environ.get("CET6_RESOURCE_ROOT", PROJECT / "resources")))
@@ -1467,6 +1467,26 @@ def all_marks(exam: ExamType | None = None):
         conn.close()
 
 
+@app.get("/api/marks/{mark_id}/example")
+def vocabulary_example(mark_id: str):
+    conn = db.connect()
+    try:
+        conn.execute("BEGIN")
+        mark = conn.execute(
+            "SELECT t.*, p.id AS paper_id, p.exam_type FROM text_marks t "
+            "LEFT JOIN papers p ON p.paper_key=t.paper_key WHERE t.id=? AND t.word IS NOT NULL", (mark_id,),
+        ).fetchone()
+        if mark is None:
+            raise HTTPException(404, "这条生词标记已移除")
+        if mark["exam_type"] not in ("cet4", "cet6"):
+            return {"example": None}
+        if mark["section"] in _active_exam_sections(conn, mark["paper_id"]):
+            raise HTTPException(409, "对应模考交卷后可练习本题型的例句")
+        return {"example": vocabulary.mark_example(conn, mark)}
+    finally:
+        conn.close()
+
+
 @app.post("/api/marks")
 def add_mark(body: TextMark):
     conn = db.connect()
@@ -2029,6 +2049,8 @@ def listening_timing(paper_key: str, number: int = Query(ge=1, le=25)):
     conn = db.connect()
     try:
         p = _paper_or_404(conn, paper_key)
+        if "listening" in _active_exam_sections(conn, p["id"]):
+            raise HTTPException(409, "对应模考交卷后可查看听力原文和逐句听写")
     finally:
         conn.close()
     audio = _safe_source_path(p["audio_path"]) if _audio_available(p["audio_path"]) else None

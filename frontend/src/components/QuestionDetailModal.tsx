@@ -44,6 +44,15 @@ export default function QuestionDetailModal({ uid, onClose, onMarksChange }: {
     return () => { active = false }
   }, [uid, reload])
 
+  useEffect(() => {
+    // Another tab can start or submit a strict exam while this old review stays open.
+    const recheck = () => {
+      if (document.visibilityState === 'visible') { setQ(null); setReload(n => n + 1) }
+    }
+    document.addEventListener('visibilitychange', recheck)
+    return () => document.removeEventListener('visibilitychange', recheck)
+  }, [])
+
   const mat = q?.materials?.find((m: any) => m.group_key === q.group_key) || q?.materials?.[0]
   const kaoyan = !!q && examOf(q) === 'kaoyan'
   const markBase = 1000 + (Number(q?.q_no) || 0) * 100

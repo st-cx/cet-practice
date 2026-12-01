@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { wrongBook, favoritesList, historyList, createRedo, allMarks, deleteMark } from '../api'
 import QuestionDetailModal from '../components/QuestionDetailModal'
+import VocabularyDrill, { type VocabularyItem } from '../components/VocabularyDrill'
 import Icon from '../components/Icon'
 import { KIND_CN, exportFileName, filterMarks, formatTime, groupMarks, keyOf, kind, locationLabel, markItems, markStats, marksCsv, paperLabel, sectionLabel, vocabularyText, type Bucket } from '../markStats'
 import { EXAM_NAME, examOf, groupLabel, paperTitle, readExam, saveExam, sectionLabel as sectionName, type Exam } from '../exam'
@@ -59,7 +60,8 @@ const WIDE = '(min-width: 901px)'
 
 export default function Review() {
   const nav = useNavigate()
-  const [tab, setTab] = useState<'wrong' | 'fav' | 'history' | 'marks' | 'vocab'>('wrong')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<'wrong' | 'fav' | 'history' | 'marks' | 'vocab'>(() => params.get('tab') === 'vocab' ? 'vocab' : 'wrong')
   const [wrong, setWrong] = useState<any[] | null>(null)
   const [favs, setFavs] = useState<any[]>([])
   const [hist, setHist] = useState<any[]>([])
@@ -72,6 +74,7 @@ export default function Review() {
   const [markGroup, setMarkGroup] = useState<'paper' | 'section'>('paper')
   const [markQuery, setMarkQuery] = useState('')
   const [vocabQuery, setVocabQuery] = useState('')
+  const [drill, setDrill] = useState<VocabularyItem[] | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteErr, setDeleteErr] = useState<{ id: string; msg: string } | null>(null)
@@ -127,6 +130,7 @@ export default function Review() {
   }, [])
   // A pending 确认删除 must not stay armed after the view changes.
   useEffect(() => { setConfirmId(null); setDeleteErr(null) }, [exam, tab, markGroup, markQuery])
+  useEffect(() => { setDrill(null) }, [exam, tab])
   // Keep inline feedback on screen even when the button sat at the viewport edge.
   useEffect(() => { if (deleteErr) document.querySelector(`[data-mark-id="${CSS.escape(deleteErr.id)}"] .mark-action-error`)?.scrollIntoView({ block: 'nearest' }) }, [deleteErr])
   useEffect(() => { if (exportMsg) document.querySelector('.mark-export-status')?.scrollIntoView({ block: 'nearest' }) }, [exportMsg])
@@ -260,13 +264,19 @@ export default function Review() {
         </>
       )}
 
+      {tab === 'vocab' && exam === 'cet4' && !drill && <div className="review-toolbar">
+        <Link className="button" to="/cet4-words">四级高频词 · 12 天</Link>
+      </div>}
       {tab === 'vocab' && (marksError
         ? <div className="notice error" role="alert">{marksError}<button onClick={loadMarks}>重新加载</button></div>
-        : !marksShown ? <div className="loading" role="status"><span className="spinner"/>正在加载生词…</div> : <>
+        : !marksShown ? <div className="loading" role="status"><span className="spinner"/>正在加载生词…</div>
+        : drill ? <VocabularyDrill items={drill} onClose={() => setDrill(null)}/> : <>
           {!!vocabulary.words.size && <div className="review-toolbar">
             <label className="search-field"><Icon name="search" size={18}/><input aria-label="搜索生词" placeholder="搜索生词"
               value={vocabQuery} onChange={event => setVocabQuery(event.target.value)}/></label>
             {vocabQuery && <button onClick={() => setVocabQuery('')}>清空搜索</button>}
+            {exam !== 'kaoyan' && <button className="primary" disabled={!wordsShown.length}
+              onClick={() => setDrill(wordsShown)}>真题例句填词（{wordsShown.length}）</button>}
           </div>}
           <ul className="item-list">
             {wordsShown.map(([word, sources]) => <li className="card vocabulary-entry" key={word}>
