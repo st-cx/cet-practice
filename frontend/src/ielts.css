@@ -1,0 +1,38 @@
+.ielts-page { max-width: 1080px; margin: 0 auto; }
+.ielts-heading, .ielts-section-head, .ielts-attachments li, .ielts-source-list section { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ielts-heading { padding: 12px 0 18px; }
+.ielts-heading h1 { margin: 0; }
+.ielts-heading p, .ielts-card p { color: var(--text-2); line-height: 1.65; }
+.ielts-counts, .ielts-tabs, .ielts-controls, .ielts-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.ielts-counts { flex-wrap: nowrap; gap: 22px; color: var(--muted); font-size: .82rem; }
+.ielts-counts div { white-space: nowrap; }
+.ielts-counts b { display: block; color: var(--text); font-size: 1.65rem; line-height: 1.2; }
+.ielts-tabs { margin-bottom: 12px; }
+.ielts-tabs button[aria-pressed=true] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.ielts-card { background: var(--surface); padding: clamp(16px,3vw,32px); border: 1px solid var(--border); border-radius: 18px; }
+.ielts-controls { gap: 12px 20px; margin: 0 0 23px; }
+.ielts-controls label { display: grid; gap: 4px; color: var(--muted); }
+.ielts-controls :is(select,input) { max-width: 100%; min-height: 40px; }
+.ielts-section-head { flex-wrap: wrap; gap: 4px 12px; }
+.ielts-section-head h2 { margin: 0; }
+.ielts-section-head span { color: var(--muted); }
+.ielts-card h3 { margin: 24px 0 10px; font-size: 1.05rem; }
+.ielts-card details { margin: 17px 0; }
+.ielts-card summary { cursor: pointer; color: var(--primary-ink); }
+.ielts-links { margin-top: 10px; }
+.ielts-textbtn { display: block; margin-top: 24px; }
+.ielts-note { border-inline-start: 3px solid var(--border-strong); padding-left: 10px; }
+.ielts-audio { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(235px,100%),1fr)); gap: 12px; }
+.ielts-audio > div { padding: 12px; display: grid; gap: 8px; border-radius: 10px; background: var(--surface-2); }
+.ielts-audio audio { width: 100%; min-width: 0; }
+.ielts-source-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr)); gap: 10px; margin: 18px 0 24px; }
+.ielts-source-list section { flex-wrap: wrap; justify-content: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 12px; gap: 8px 12px; }
+.ielts-card small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ielts-attachments { list-style: none; margin: 0; padding: 0; }
+.ielts-attachments li { border-top: 1px solid var(--border); padding: 11px 0; }
+.ielts-attachments .button { flex: none; }
+@media (max-width: 700px) {
+  .ielts-heading { align-items: flex-start; flex-direction: column; }
+  .ielts-heading p { margin: 5px 0; }
+  .ielts-controls label { flex: 1 1 125px; }
+}

@@ -283,6 +283,8 @@ html[data-theme='dark'] .hero.kaoyan { --hero-from: #0e3328; --hero-via: #154736
 .exam-switch button:hover { background: rgba(255, 255, 255, .14); color: #fff; }
 .exam-switch button.active { background: #fff; color: var(--hero-ink); box-shadow: 0 10px 24px -10px rgba(8, 12, 60, .55); }
 .exam-switch button:focus-visible { outline-color: #fff; }
+.exam-switch { flex-wrap: wrap; }
+@media (max-width: 580px) { .hero-top .exam-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
 .exam-num { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: rgba(255, 255, 255, .16); font-family: var(--font-num); font-size: 22px; font-weight: 800; }
 .exam-switch button.active .exam-num { background: linear-gradient(135deg, var(--hero-from), var(--hero-to)); color: #fff; }
 .exam-label { display: flex; flex-direction: column; line-height: 1.25; }

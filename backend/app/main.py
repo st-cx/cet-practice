@@ -26,7 +26,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cet_media, db, kaoyan, mock_exam, study_tools, vocabulary
+from . import cet_media, db, ielts, kaoyan, mock_exam, study_tools, vocabulary
 
 PROJECT = Path(os.environ.get("CET6_PROJECT_DIR", Path(__file__).resolve().parents[2]))
 ROOT = Path(os.environ.get("CET_RESOURCE_ROOT", os.environ.get("CET6_RESOURCE_ROOT", PROJECT / "resources")))
@@ -49,6 +49,7 @@ def _audio_available(path):
 
 
 app = FastAPI(title="四六级研习室", docs_url=None, redoc_url=None)
+app.include_router(ielts.routes(ROOT))
 
 
 @app.middleware("http")

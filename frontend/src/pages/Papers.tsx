@@ -124,6 +124,7 @@ export default function Papers() {
           {EXAMS.map(e => <button key={e.value} className={exam === e.value ? 'active' : ''} aria-pressed={exam === e.value} onClick={() => { if (exam !== e.value) { reset(); setExam(e.value) } }}>
             <span className="exam-num" aria-hidden="true">{e.num}</span><span className="exam-label"><b>{e.name}</b><small>{e.code}</small></span>
           </button>)}
+          <button onClick={() => nav('/ielts')}><span className="exam-num" aria-hidden="true">雅</span><span className="exam-label"><b>雅思考试</b><small>IELTS</small></span></button>
         </div>
   if (!papers) return <div className="loading" role="status">{err ? <>
     {examSwitch}<p role="alert">试卷库加载失败：{err}</p><button onClick={() => setReload(value => value + 1)}>重新加载</button>

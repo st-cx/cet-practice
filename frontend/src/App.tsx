@@ -14,8 +14,10 @@ import { saveExam } from './exam'
 
 const BRAND = '英语研习室'
 const FrequencyWords = lazy(() => import('./pages/FrequencyWords'))
+const Ielts = lazy(() => import('./pages/Ielts'))
 const NAV: { to: string; label: string; short: string; icon: IconName }[] = [
   { to: '/', label: '试卷库', short: '试卷', icon: 'grid' },
+  { to: '/ielts', label: '雅思考试', short: '雅思', icon: 'book' },
   { to: '/review', label: '复习空间', short: '复习', icon: 'review' },
   { to: '/report', label: '题库报告', short: '报告', icon: 'chart' },
   { to: '/backup', label: '备份与恢复', short: '备份', icon: 'backup' },
@@ -31,7 +33,7 @@ export default function App() {
   const { pathname } = useLocation()
   const mockExam = pathname.startsWith('/mock/')
   const practicing = mockExam || pathname.startsWith('/practice/')
-  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname === '/cet4-words' ? '四级高频词' : pathname.startsWith('/listening/') ? '听力精听' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
+  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname === '/ielts' ? '雅思考试' : pathname === '/cet4-words' ? '四级高频词' : pathname.startsWith('/listening/') ? '听力精听' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
   useEffect(() => { document.title = `${title} · ${BRAND}`; window.scrollTo(0, 0) }, [pathname, title])
   return <div className={`app${practicing ? ' is-practicing' : ''}`}>
     <a className="skip-link" href="#main-content" onClick={e => {
@@ -43,7 +45,7 @@ export default function App() {
     <aside className="sidebar">
       <NavLink to="/" className="brand" aria-label={`${BRAND}首页`}>
         <span className="brand-mark" aria-hidden="true">研</span>
-        <span className="brand-text">{BRAND}<small>CET-4 · CET-6 · 考研</small></span>
+        <span className="brand-text">{BRAND}<small>CET-4 · CET-6 · 考研 · IELTS</small></span>
       </NavLink>
       <nav className="main-nav" aria-label="主导航">
         {NAV.map(n => <NavLink key={n.to} to={n.to} end={n.to === '/'}>
@@ -61,6 +63,7 @@ export default function App() {
       <main id="main-content" tabIndex={-1}><Routes>
         <Route path="/preview/*" element={<PreviewRedirect/>}/>
         <Route path="/" element={<Papers/>}/>
+        <Route path="/ielts" element={<Suspense fallback={<p role="status">正在打开雅思试卷库…</p>}><Ielts/></Suspense>}/>
         <Route path="/practice/:sid" element={<Practice key={pathname}/>}/>
         <Route path="/mock/:sid" element={<MockExam key={pathname}/>}/>
         <Route path="/print/:key" element={<PaperFiles/>}/>

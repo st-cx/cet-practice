@@ -1,8 +1,27 @@
 # 英语研习室 · CET Practice
 
-在本机做四级、六级和考研英语真题，从计时作答到错题回听、生词复习都在同一个工作台完成。作答进度、草稿和标记保存到本地 SQLite 数据库。
+在本机做四级、六级、考研英语和雅思。四、六级支持限时模考、错题回听和生词复习。雅思入口可以打开整套听读写说、定位原书题页、播放同卷录音和查阅官方样题。学习记录保存在本机。
 
 本 README 对应 `codex/cet-workbench-upgrade` 分支。四、六级可做整套与专项训练，考研题库涵盖英语一、英语二和早年统考卷，实际套数以导入的题库为准。
+
+## 雅思考试
+
+从试卷库选择「雅思考试」。在「在线作答」选册次、卷号，再选「按整卷作答」或一项专项练习。整卷依次完成听力、阅读、写作 Task 1、写作 Task 2 和口语，两篇写作共用 60 分钟。再次进入同一套可继续未完成的轮次。听读各按 40 题核分，写作和口语保留原稿或录音，供后续批改。
+
+「原书与录音」可以跳转到学术类原卷的各科题页，播放四段录音，做完再展开听读答案。页码按 PDF 指纹匹配。题页有裁切、缺页或答案存在争议的版本会显示提示。「官方资料」收录学术类和培训类分项样题、剑桥样卷包、在线模拟与出版目录。[IELTS 官方样题](https://ielts.org/take-a-test/preparation-resources/sample-test-questions) · [Cambridge English 备考资料](https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/)
+
+### 接入自己的材料
+
+官方页面在全新安装中即可打开。可下载附件保存在本机，公开仓库仅提供程序、页码索引与来源目录。先在项目根目录运行以下命令，可将更新命令交给自己的定时任务。
+
+```shell
+python scripts/refresh_ielts.py --output resources/ielts
+python scripts/index_ielts_library.py --books "<剑桥书籍目录>" --output resources/ielts
+```
+
+索引器查找 `Cambridge_IELTS_XX.pdf`，按录音文件名里的实际 Test 和 Section 编号配套。默认搜索书籍目录的「音频」子目录，其他位置用 `--audio` 指定。需要 PyMuPDF，使用 FFprobe 验证音轨，有 FFmpeg 时会生成方便浏览器播放的 WMA 听力副本。启动工作台前将环境变量 `CET_IELTS_BOOKS` 指向同一个书籍目录。使用了 `--audio` 时，同步设置 `CET_IELTS_AUDIO`。可用 `CET_IELTS_LIBRARY` 自定义索引与官方缓存位置。
+
+已有兼容的 IELTS 四项 v9 工作台时，给索引命令追加 `--engine "<雅思四项目录>"`，再执行 `python scripts/install_ielts_bridge.py --app "<雅思四项目录>/web/app.js"`。安装器检查接入点并保留原脚本备份。启动该服务，将 `CET_IELTS_ENGINE_ROOT` 设为其目录、`CET_IELTS_ENGINE_URL` 设为其本机 HTTP 地址，然后启动本工作台。在线作答使用原有雅思学习档案。未接入四项服务时仍可查原书、听录音和使用官方材料。
 
 ## 打开试卷后怎么用
 
