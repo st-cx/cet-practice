@@ -14,6 +14,7 @@ import mimetypes
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
@@ -26,7 +27,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cet_media, db, ielts, kaoyan, mock_exam, study_tools, vocabulary
+from . import cet_media, db, ielts, kaoyan, mock_exam, reading_review, study_tools, vocabulary
 
 PROJECT = Path(os.environ.get("CET6_PROJECT_DIR", Path(__file__).resolve().parents[2]))
 ROOT = Path(os.environ.get("CET_RESOURCE_ROOT", os.environ.get("CET6_RESOURCE_ROOT", PROJECT / "resources")))
@@ -1122,6 +1123,69 @@ def _question_details(conn, uid, session):
     return q
 
 
+class ReadingReflection(BaseModel):
+    session_key: str = Field(min_length=1, max_length=64)
+    cause: str = Field(min_length=1, max_length=24)
+    quote: str = Field(default="", max_length=1000)
+    note: str = Field(default="", max_length=1500)
+    action: str = Field(default="", max_length=500)
+    expected_at: str | None = Field(default=None, max_length=40)
+
+
+def _reading_attempt(conn, uid, sid):
+    q = conn.execute("SELECT * FROM questions WHERE uid=?", (uid,)).fetchone()
+    if not q or q["section"] not in reading_review.SECTIONS:
+        raise HTTPException(404, "这道题没有阅读复盘")
+    if q["section"] in _active_exam_sections(conn,q["paper_id"]):
+        raise HTTPException(409, "本次模考交卷后可查看阅读证据")
+    if sid is None:
+        last = conn.execute("SELECT session_id FROM wrong_book WHERE uid=?", (uid,)).fetchone()
+        sid = last["session_id"] if last else None
+    s = conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+    if s and not s["submitted_at"]: raise HTTPException(409, "交卷后可复盘阅读错题")
+    result = json.loads(s["result_json"] or "{}").get("detail",{}).get(uid) if s else None
+    if not result or result.get("verdict") != "wrong": raise HTTPException(404, "没有这道题已判错的作答记录")
+    return q,s,result
+
+
+@app.get("/api/questions/{uid}/reading-review")
+def reading_mistake(uid: str, session: int | None = None):
+    from urllib.parse import quote
+    with closing(db.connect()) as conn:
+        conn.execute("BEGIN")
+        q,s,result = _reading_attempt(conn,uid,session)
+        def sources(material):
+            paths = []
+            full = cet_media.resource(PRINT_PAPERS, q["paper_key"], ".pdf")
+            if full: paths.append((full, f"/api/papers/{quote(q['paper_key'])}/original-pdf"))
+            if material and material["source_file"]:
+                rel = material["source_file"]
+                paths.append((_safe_source_path(rel,PDF_ROOT),"/api/pdf?path="+quote(rel,safe="")))
+            return paths
+        reviews = json.loads(s["reading_reviews_json"])
+        return {"session":s["id"],"session_key":s["session_key"],"uid":uid,**reading_review.describe(conn,q,result,reviews.get(uid),sources)}
+
+
+@app.put("/api/questions/{uid}/reading-review")
+def save_reading_mistake(uid: str, session: int, body: ReadingReflection):
+    with closing(db.connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        q,s,_ = _reading_attempt(conn,uid,session)
+        reviews = json.loads(s["reading_reviews_json"])
+        old = reviews.get(uid,{})
+        if s["session_key"] != body.session_key or old.get("updated_at") != body.expected_at:
+            raise HTTPException(409, "另一处已更新这道题的复盘，请重新读取后保存")
+        if body.cause not in reading_review.CAUSES: raise HTTPException(422, "请选择自己的错因")
+        selected = body.quote.strip()
+        if selected and not reading_review.exact(reading_review.source_blocks(q,reading_review.material_for(conn,q)),selected):
+            raise HTTPException(422, "请从本题原文选取一段可唯一定位的连续文字")
+        reviews[uid] = {"cause":body.cause,"quote":selected,"note":body.note.strip(),"action":body.action.strip(),
+                        "updated_at":datetime.now().isoformat(timespec="microseconds")}
+        conn.execute("UPDATE sessions SET reading_reviews_json=? WHERE id=?", (json.dumps(reviews,ensure_ascii=False),session))
+        conn.commit()
+        return reviews[uid]
+
+
 # ================================================================ 收藏 / 笔记 / 人工校正
 class NoteBody(BaseModel):
     text: str = Field(max_length=10000)
@@ -1219,17 +1283,20 @@ def wrong_book():
     conn = db.connect()
     try:
         rows = conn.execute(
-            "SELECT w.uid, w.wrong_count, w.first_wrong_at, w.last_wrong_at, w.resolved, "
+            "SELECT w.uid, w.session_id, s.reading_reviews_json, w.wrong_count, w.first_wrong_at, w.last_wrong_at, w.resolved, "
             "q.section, q.q_no, q.stem, q.paper_key, q.options_json, q.answer, q.status, q.flags_json, q.paper_id, q.group_key "
-            "FROM wrong_book w JOIN questions q ON q.uid=w.uid "
+            "FROM wrong_book w JOIN questions q ON q.uid=w.uid LEFT JOIN sessions s ON s.id=w.session_id "
             "ORDER BY w.resolved ASC, w.last_wrong_at DESC",
         ).fetchall()
         papers, layouts = _review_papers(conn, rows)
         out = []
         for r in rows:
             flags = json.loads(r["flags_json"] or "[]")
+            cause = json.loads(r["reading_reviews_json"] or "{}").get(r["uid"],{}).get("cause")
             out.append(_review_row(r, {
                 "uid": r["uid"], "wrong_count": r["wrong_count"],
+                "reading_cause": cause, "reading_cause_label": reading_review.CAUSES[cause][0] if cause in reading_review.CAUSES else None,
+                "reading_session": r["session_id"] if r["section"] in reading_review.SECTIONS else None,
                 "last_wrong_at": r["last_wrong_at"], "resolved": bool(r["resolved"]),
                 "section": r["section"], "section_cn": SECTION_CN.get(r["section"], r["section"]),
                 "q_no": r["q_no"], "stem": (r["stem"] or "")[:120],
@@ -1786,6 +1853,18 @@ def _prepare_backup(conn, data):
             raise HTTPException(400, "交卷时间和结果不一致，未修改任何数据")
         if result is not None:
             _backup_result(result, effective_scope)
+        reviews = _backup_json(session.get("reading_reviews_json","{}"), dict, "阅读复盘")
+        if reviews:
+            detail = json.loads(result)["detail"] if result else {}
+            for uid, review in reviews.items():
+                if (uid not in allowed or questions[uid]["section"] not in reading_review.SECTIONS
+                        or detail.get(uid,{}).get("verdict") != "wrong" or not isinstance(review, dict)
+                        or not isinstance(review.get("cause"),str) or review["cause"] not in reading_review.CAUSES
+                        or any(not isinstance(review.get(k),str) or len(review[k]) > n for k,n in (("quote",1000),("note",1500),("action",500)))
+                        or not review.get("updated_at")):
+                    raise HTTPException(400,"备份中阅读错因或证据无效")
+                review["updated_at"] = _backup_time(review["updated_at"],"阅读复盘")
+        session["reading_reviews_json"] = json.dumps(reviews,ensure_ascii=False)
         session["_scope"] = allowed
     session_keys = [s["session_key"] for s in prepared["sessions"] if s.get("session_key")]
     if len(session_keys) != len(set(session_keys)):
@@ -1841,6 +1920,13 @@ def _merge_session_annotations(conn, current, incoming):
     times = json.loads(current["reveal_times_json"])
     revealed = set(json.loads(current["revealed_uids"]))
     changed = False
+    reviews = json.loads(current["reading_reviews_json"])
+    current_results = json.loads(current["result_json"] or "{}").get("detail",{})
+    for uid,review in json.loads(incoming["reading_reviews_json"]).items():
+        old = reviews.get(uid)
+        if current_results.get(uid,{}).get("verdict") == "wrong" and (not old or _time_number(review["updated_at"]) > _time_number(old["updated_at"])):
+            reviews[uid] = review
+            changed = True
     for section, draft in json.loads(incoming["scratch_json"]).items():
         old = drafts.get(section)
         if not old or _time_number(draft["updated_at"]) > _time_number(old["updated_at"]):
@@ -1853,8 +1939,8 @@ def _merge_session_annotations(conn, current, incoming):
             times[uid] = when
             changed = True
     if changed:
-        conn.execute("UPDATE sessions SET scratch_json=?, reveal_times_json=?, revealed_uids=? WHERE id=?",
-                     (json.dumps(drafts, ensure_ascii=False), json.dumps(times), json.dumps(sorted(revealed)), current["id"]))
+        conn.execute("UPDATE sessions SET scratch_json=?, reveal_times_json=?, revealed_uids=?, reading_reviews_json=? WHERE id=?",
+                     (json.dumps(drafts, ensure_ascii=False), json.dumps(times), json.dumps(sorted(revealed)), json.dumps(reviews,ensure_ascii=False), current["id"]))
 
 
 @app.post("/api/backup/import")
@@ -1925,13 +2011,13 @@ def backup_import(body: BackupImport, merge: bool = Query(True)):
                 "INSERT INTO sessions(id, paper_id, mode, started_at, updated_at, submitted_at, "
                 "answers_json, current_uid, elapsed_sec, audio_pos, revealed_uids, result_json, scope_json, "
                 "audio_paper_key, state_revision, session_key, mock_started_epoch, scratch_json, reveal_times_json, "
-                "strict_limit_sec, strict_deadline_epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "strict_limit_sec, strict_deadline_epoch, reading_reviews_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (s["id"], s["paper_id"], s.get("mode", "full"),
                  s.get("started_at"), s.get("updated_at"), s.get("submitted_at"),
                  s["answers_json"], s.get("current_uid"), s["elapsed_sec"], s["audio_pos"],
                  s["revealed_uids"], s.get("result_json"), s["scope_json"],
                  s.get("audio_paper_key"), s["state_revision"], s["session_key"], s.get("mock_started_epoch"),
-                 s["scratch_json"], s["reveal_times_json"], s["strict_limit_sec"], s["strict_deadline_epoch"]),
+                 s["scratch_json"], s["reveal_times_json"], s["strict_limit_sec"], s["strict_deadline_epoch"], s["reading_reviews_json"]),
             )
             counts["sessions"] += 1
         for row in d["wrong_book"]:

@@ -1,0 +1,15 @@
+.reading-review { margin: 14px 0; color: var(--text); }
+.rr-body { margin-top: 10px; padding: 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; }
+.rr-body h4 { margin: 16px 0 5px; }
+.rr-body p { line-height: 1.65; margin: 5px 0 10px; overflow-wrap: anywhere; }
+.rr-verdict { display: grid; gap: 5px; }
+.rr-meta { color: var(--muted); font-size: .89rem; }
+.rr-body blockquote { margin: 8px 0; padding: 8px 12px; border-inline-start: 3px solid var(--primary); }
+.rr-body mark { color: var(--primary-ink); background: var(--primary-soft-2); }
+.rr-body details { margin: 10px 0; }
+.rr-body summary { cursor: pointer; color: var(--primary-ink); }
+.rr-body label { display: grid; gap: 4px; margin: 9px 0; }
+.rr-body :is(textarea,input,select) { width:100%; min-width:0; }
+.rr-body textarea { min-height: 52px; }
+.rr-prose,.rr-original { white-space: pre-line; }
+.rr-body [role=status] { margin-inline-start: 8px; }

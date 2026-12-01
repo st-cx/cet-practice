@@ -186,6 +186,7 @@ def init_db() -> None:
                 "strict_limit_sec": "INTEGER",
                 "strict_deadline_epoch": "REAL",
                 "scratch_json": "TEXT NOT NULL DEFAULT '{}'",
+                "reading_reviews_json": "TEXT NOT NULL DEFAULT '{}'",
                 "reveal_times_json": "TEXT NOT NULL DEFAULT '{}'",
             },
             "text_marks": {

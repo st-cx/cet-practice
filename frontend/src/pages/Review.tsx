@@ -67,6 +67,7 @@ export default function Review() {
   const [hist, setHist] = useState<any[]>([])
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [onlyUnresolved, setOnlyUnresolved] = useState(true)
+  const [causeFilter,setCauseFilter] = useState('')
   const [msg, setMsg] = useState('')
   const [msgError, setMsgError] = useState(false)
   const [marks, setMarks] = useState<any[] | null>(null)
@@ -131,11 +132,18 @@ export default function Review() {
   // A pending 确认删除 must not stay armed after the view changes.
   useEffect(() => { setConfirmId(null); setDeleteErr(null) }, [exam, tab, markGroup, markQuery])
   useEffect(() => { setDrill(null) }, [exam, tab])
+  useEffect(() => { setCauseFilter(''); setSel(new Set()) }, [exam])
   // Keep inline feedback on screen even when the button sat at the viewport edge.
   useEffect(() => { if (deleteErr) document.querySelector(`[data-mark-id="${CSS.escape(deleteErr.id)}"] .mark-action-error`)?.scrollIntoView({ block: 'nearest' }) }, [deleteErr])
   useEffect(() => { if (exportMsg) document.querySelector('.mark-export-status')?.scrollIntoView({ block: 'nearest' }) }, [exportMsg])
 
-  const wrongShown = (wrongInExam || []).filter((w) => (onlyUnresolved ? !w.resolved : true))
+  const eligible = (wrongInExam || []).filter(w=>!onlyUnresolved || !w.resolved)
+  const causeCounts = new Map<string,{name:string;count:number}>()
+  for(const w of eligible.filter(w=>w.reading_session)){
+    const code=w.reading_cause || 'pending', prev=causeCounts.get(code)
+    causeCounts.set(code,{name:w.reading_cause_label||'待分析',count:(prev?.count||0)+1})
+  }
+  const wrongShown = eligible.filter(w=>!causeFilter || (w.reading_session && (w.reading_cause||'pending')===causeFilter))
   const unresolved = wrongInExam?.filter((w) => !w.resolved).length
   const selectedCount = wrongShown.filter(w => sel.has(w.uid)).length
   const allSelected = wrongShown.length > 0 && selectedCount === wrongShown.length
@@ -228,6 +236,7 @@ export default function Review() {
         <>
           <div className="review-toolbar">
             <label className="check-label"><input type="checkbox" checked={onlyUnresolved} onChange={(e) => setOnlyUnresolved(e.target.checked)} /> 只看未掌握</label>
+            {(causeCounts.size>0||causeFilter) && <label>阅读错因 <select value={causeFilter} onChange={e=>{setCauseFilter(e.target.value);setSel(new Set())}}><option value="">全部错题</option>{Array.from(causeCounts,([k,v])=><option key={k} value={k}>{v.name}（{v.count}）</option>)}{causeFilter&&!causeCounts.has(causeFilter)&&<option value={causeFilter}>当前分类（0）</option>}</select></label>}
             <label className="check-label"><input type="checkbox" checked={allSelected} disabled={!wrongShown.length} onChange={(e) => setSel(e.target.checked ? new Set(wrongShown.map(w => w.uid)) : new Set())} /> 全选</label>
             <span className="muted small grow">重做生成新记录，不覆盖旧记录；答对后标记为已掌握。</span>
             <button disabled={busy || !selectedCount} onClick={() => redo(wrongShown.filter(w => sel.has(w.uid)).map(w => w.uid))}>重做勾选（{selectedCount}）</button>
@@ -254,11 +263,13 @@ export default function Review() {
                       {[...vocabulary.byQuestion.get(w.uid)!].map(word => <button key={word} type="button" className="sm"
                         onClick={() => { setVocabQuery(word); setTab('vocab') }}>{word}</button>)}
                     </div>}
+                    {!!w.reading_session && <button className="sm" onClick={()=>setDetailUid(w.uid)}>阅读证据与错因 · {w.reading_cause_label || '待分析'}</button>}
                   </div>
                   <span className={`status-pill ${w.resolved ? 'done' : 'wrong'}`}>{w.resolved ? '已掌握' : '未掌握'}</span>
                 </li>
               ))}
-              {!wrongShown.length && <li className="empty-state"><Icon name="check" size={32}/><h3>暂无错题</h3><p>交卷后答错的题会自动出现在这里。</p></li>}
+              {!wrongShown.length && <li className="empty-state"><Icon name="check" size={32}/><h3>{causeFilter?'这一错因下暂无题目':'暂无错题'}</h3>
+                {causeFilter?<button className="sm" onClick={()=>setCauseFilter('')}>查看全部错题</button>:<p>交卷后答错的题会自动出现在这里。</p>}</li>}
             </ul>
           )}
         </>
@@ -411,7 +422,9 @@ export default function Review() {
         </>
       )}
 
-      {detailUid && <QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} onMarksChange={loadMarks}/>}
+      {detailUid && <QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} onMarksChange={loadMarks}
+        readingSession={wrong?.find(w=>w.uid===detailUid)?.reading_session}
+        onReadingSaved={(code,label)=>setWrong(rows=>rows?.map(w=>w.uid===detailUid?{...w,reading_cause:code,reading_cause_label:label}:w)??null)}/>}
     </div>
   )
 }

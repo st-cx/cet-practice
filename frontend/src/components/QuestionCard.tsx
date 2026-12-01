@@ -3,18 +3,20 @@ import { getNoteDraft, rememberNoteDraft, persistNoteDraft } from '../noteDrafts
 import { examOf, paperShort } from '../exam'
 import PdfProse from './PdfProse'
 import Icon from './Icon'
+import ReadingReview, { isReading } from './ReadingReview'
 import SentenceInsights from './SentenceInsights'
 import { KaoyanAnalysis, KaoyanQuestionBody, choiceText, kaoyanVariant } from './KaoyanQuestion'
 
 /** 单题卡片：按题型渲染点击作答交互；交卷后显示对错。考研题的作答区与解析由 KaoyanQuestion 渲染。 */
 export default function QuestionCard({
-  q: baseQuestion, answer, onAnswer, submitted, detail, isCurrent, favorite,
+  q: baseQuestion, answer, onAnswer, submitted, detail, isCurrent, favorite, sessionId,
   onToggleFav, onReveal, analysisData, paragraphLabels, saving = false, kaoyanMaterial, revealedAt, analysisLocked = false,
 }: {
   q: any
   answer: any
   onAnswer: (v: any) => void
   submitted: boolean
+  sessionId: number
   saving?: boolean
   detail: any        // 交卷结果中的该题判定
   isCurrent: boolean
@@ -251,6 +253,7 @@ export default function QuestionCard({
         </>
       )}
 
+      {submitted && detail?.verdict==='wrong' && isReading(q.section) && <ReadingReview key={sessionId+q.uid} uid={q.uid} session={sessionId}/>}
       {canShowAnalysis && (
         <div className="analysis">
           {kaoyan ? <KaoyanAnalysis q={q} submitted={submitted} detail={detail} verdict={verdict} markBase={markBase} material={ownMaterial}/> : <>

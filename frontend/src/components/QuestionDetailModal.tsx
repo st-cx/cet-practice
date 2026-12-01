@@ -8,10 +8,11 @@ import Icon from './Icon'
 import SentenceInsights from './SentenceInsights'
 import ListeningReplay from './ListeningReplay'
 import MarkableMaterial from './MarkableMaterial'
+import ReadingReview from './ReadingReview'
 
 /** 单题详情弹窗：错题/收藏回看，必须带材料与解析。 */
-export default function QuestionDetailModal({ uid, onClose, onMarksChange }: {
-  uid: string; onClose: () => void; onMarksChange?: () => void
+export default function QuestionDetailModal({ uid, onClose, onMarksChange, readingSession, onReadingSaved }: {
+  uid: string; onClose: () => void; onMarksChange?: () => void; readingSession?: number; onReadingSaved?:(code:string,label:string)=>void
 }) {
   const [q, setQ] = useState<any | null>(null)
   const [err, setErr] = useState('')
@@ -73,7 +74,7 @@ export default function QuestionDetailModal({ uid, onClose, onMarksChange }: {
         </div>
         {err && <div className="notice error" role="alert">加载失败：{err}<button onClick={() => setReload(value => value + 1)}>重新加载</button></div>}
         {!q && !err && <div className="loading"><span className="spinner"/>加载题目…</div>}
-        {q && kaoyan && <KaoyanReview q={q} mat={mat}/>}
+        {q && kaoyan && <><KaoyanReview q={q} mat={mat}/>{readingSession && <ReadingReview uid={uid} session={readingSession} initiallyOpen onSaved={onReadingSaved}/>}</>}
         {q && !kaoyan && (
           <MarkableMaterial key={uid} paper={q.paper_key} section={q.section} questionUid={uid} onChange={onMarksChange}>
             <div className="modal-columns">
@@ -89,6 +90,7 @@ export default function QuestionDetailModal({ uid, onClose, onMarksChange }: {
                 />}
               </div>
               <div className="modal-question">
+                {readingSession && <ReadingReview key={uid+readingSession} uid={uid} session={readingSession} initiallyOpen onSaved={onReadingSaved}/>}
                 <div className="qcard" data-question-uid={uid}>
                   <div className="qhead"><span className="qno">{q.q_no}</span><span className="tag">{q.section_cn}</span></div>
                   {q.stem && <div className="stem" data-mark-index={markBase}>{q.stem}</div>}

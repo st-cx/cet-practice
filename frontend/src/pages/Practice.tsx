@@ -771,6 +771,7 @@ export default function Practice() {
               <Fragment key={q.uid}>
               {groupStart && <div className="listening-divider"><b>听力篇目 {(mat?.content?.groups || []).indexOf(group) + 1}</b><span>第 {group.from}–{group.to} 题</span></div>}
               <QuestionCard
+                sessionId={Number(sid)}
                 q={qd}
                 answer={answers[q.uid]}
                 onAnswer={(v) => setAnswer(q.uid, v)}

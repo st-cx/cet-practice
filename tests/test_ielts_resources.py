@@ -7,6 +7,26 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import refresh_ielts
+import ielts_reading_review as reading
+
+
+class ReadingEvidence(unittest.TestCase):
+    def test_same_paper_remains_closed_until_the_whole_round_finishes(self):
+        first = {"material_id":"a", "cycle_id":"整卷 A", "status":"submitted","task":"reading","id":"r"}
+        other = {**first,"material_id":"b","cycle_id":"分项","id":"b"}
+        records = [first,other]
+        reviews = [{"attempt_id":"r"},{"attempt_id":"b"}]
+        bootstrap = lambda: reading.visible_reviews({"attempts":records,"reviews":reviews.copy()})["reviews"]
+        self.assertEqual(bootstrap(), [reviews[1]])
+        records.extend({**first,"task":task,"id":task} for task in ("listening","w1","w2","speaking"))
+        self.assertEqual(bootstrap(), reviews)
+        records.append({**first,"id":"retake","cycle_id":"","mode":"exam","status":"draft"})
+        self.assertEqual(bootstrap(), [reviews[1]])
+
+    def test_judgment_and_word_limit_follow_the_actual_submission(self):
+        self.assertIn("NOT GIVEN", reading.diagnosis({"accepted":["NOT GIVEN"],"answer":"FALSE"}))
+        self.assertIn("超过", reading.diagnosis({"accepted":["a"],"answer":"a b","reason":"超过题目字数限制"}))
+        self.assertIn("为空", reading.diagnosis({"accepted":["TRUE"],"answer":""}))
 
 
 class SourceUpdates(unittest.TestCase):

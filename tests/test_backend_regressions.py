@@ -166,6 +166,43 @@ class BackendRegressions(unittest.TestCase):
         self.ok("POST", f"/api/sessions/{sid}/submit")
         self.assertEqual(self.ok("GET", path)["example"], original)
 
+    def test_reading_evidence_requires_submitted_mistake_and_preserves_each_attempt(self):
+        paper = "cet4-2025-12-2"
+        q = self.conn.execute("SELECT * FROM questions WHERE paper_key=? AND section='reading1' AND q_no=46", (paper,)).fetchone()
+        uid = q["uid"]
+        wrong = next(o["key"] for o in json.loads(q["options_json"]) if o["key"] != q["answer"])
+        sid = self.redo([uid])
+        path = f"/api/questions/{uid}/reading-review?session={sid}"
+        self.assertEqual(self.request("GET", path)[0], 409)
+        self.save(sid, {uid: wrong})
+        self.ok("POST", f"/api/sessions/{sid}/submit")
+        review = self.ok("GET", path)
+        ev = review["evidence"]
+        self.assertEqual(review["blocks"][ev["block"]]["text"][ev["start"]:ev["end"]], ev["quote"])
+        self.assertTrue(review["distractor"])
+        body = dict(session_key=review["session_key"], cause="scope", action="核对程度词", note="第一次", quote=ev["quote"])
+        self.assertEqual(self.request("PUT", path, {**body, "quote":"证据不在这篇文章"})[0], 422)
+        first = self.ok("PUT", path, body)
+        initial_backup = self.export()
+        self.assertEqual(self.request("PUT", path, body)[0], 409)
+        second = self.ok("PUT", path, {**body, "note":"再次核对", "expected_at":first["updated_at"]})
+        self.restore(initial_backup, merge=True)
+        self.assertEqual(self.ok("GET", path)["saved"], second)
+        self.restore(self.export())
+        restored = self.ok("GET", path)
+        self.assertEqual(restored["saved"], second)
+        self.assertEqual(restored["personal_evidence"]["quote"], ev["quote"])
+        again = self.redo([uid])
+        self.save(again, {uid:q["answer"]})
+        self.ok("POST", f"/api/sessions/{again}/submit")
+        self.assertEqual(self.request("GET", path.split("?")[0]+f"?session={again}")[0],404)
+        self.assertEqual(self.ok("GET", path)["saved"], second)
+        strict = self.ok("POST", "/api/sessions/section-test", {"paper_key":paper,"sections":["reading1"],"strict_minutes":10})
+        self.assertEqual(self.request("GET", path)[0],409)
+        self.assertEqual(self.request("PUT", path, {**body,"expected_at":second["updated_at"]})[0],409)
+        self.ok("POST", f"/api/sessions/{strict['session_id']}/submit")
+        self.assertEqual(self.ok("GET", path)["saved"],second)
+
     def test_wrong_book_requires_unassisted_correct_answer(self):
         first = self.redo()
         self.save(first, {self.uid: self.wrong})
