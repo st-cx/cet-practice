@@ -69,6 +69,18 @@ def install(path, server=None):
         plugin=server.with_name("cet_reading_review.py")
         content=Path(__file__).with_name("ielts_reading_review.py").read_text(encoding="utf8")
         if not plugin.exists() or plugin.read_text(encoding="utf8")!=content: replace_file(plugin,content)
+        health_point = "            if path == '/api/health':"
+        progress_hook = ("            if path == '/api/study-progress':\n"
+                         "                from cet_study_progress import study_progress\n"
+                         "                return self.respond(study_progress(store))\n" + health_point)
+        if progress_hook not in patched:
+            if patched.count(health_point) != 1:
+                raise ValueError("雅思后端版本与学习档案不匹配")
+            patched = patched.replace(health_point, progress_hook, 1)
+        progress_module = server.with_name("cet_study_progress.py")
+        progress_code = Path(__file__).with_name("ielts_study_progress.py").read_text(encoding="utf8")
+        if not progress_module.exists() or progress_module.read_text(encoding="utf8") != progress_code:
+            replace_file(progress_module, progress_code)
         if patched != server_body:
             backup=server.with_suffix(".py.before-reading")
             if not backup.exists(): shutil.copy2(server,backup)

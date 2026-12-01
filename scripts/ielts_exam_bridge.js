@@ -2,8 +2,8 @@
 window.createCetIeltsRound = function ({loadMaterial, openAttempt, currentAttempts, tab, notice}) {
   const $ = id => document.getElementById(id);
   const query = new URLSearchParams(location.search);
-  const paper = query.get('paper');
-  const skill = query.get('skill');
+  let paper = query.get('paper');
+  let skill = query.get('skill');
   const tasks = [['L', 'listening', '听力'], ['R', 'reading', '阅读'], ['W1', 'w1', '写作 Task 1'],
                  ['W2', 'w2', '写作 Task 2'], ['S', 'speaking', '口语']];
   let full = false;
@@ -11,6 +11,57 @@ window.createCetIeltsRound = function ({loadMaterial, openAttempt, currentAttemp
   let panel;
   const records = () => currentAttempts().filter(a => a.cycle_id === cycle && a.material_id === paper);
   const remaining = () => tasks.find(([, task]) => !records().some(a => a.task === task && a.status === 'submitted'));
+
+  function pendingRound(attempts) {
+    return tasks.some(([,task])=>!attempts.some(a=>a.task===task && a.status==='submitted'));
+  }
+
+  function resultsLocked(a) {
+    if(!a?.material_id)return false;
+    const rounds=new Map();
+    for(const row of currentAttempts().filter(row=>row.material_id===a.material_id)){
+      if(row.id!==a.id && row.status==='draft' && ['exam','diagnostic'].includes(row.mode))return true;
+      if(!String(row.cycle_id||'').startsWith('整卷 '+a.material_id+' / '))continue;
+      if(!rounds.has(row.cycle_id))rounds.set(row.cycle_id,[]);
+      rounds.get(row.cycle_id).push(row.id===a.id?a:row);
+    }
+    return Array.from(rounds.values()).some(pendingRound);
+  }
+
+  async function returnToWork(action,id,materials) {
+    const unavailable=()=>notice('这条学习记录已变更，请返回雅思考试刷新学习档案。');
+    const findButton=(selector,key)=>Array.from(document.querySelectorAll(selector)).find(b=>b.dataset[key]===id);
+    if(action==='review'){
+      const b=findButton('[data-review-complete]','reviewComplete');
+      const source=b?.closest('.u-list-item')?.querySelector('[data-review-open]')?.dataset.reviewOpen;
+      const a=currentAttempts().find(row=>row.id===source);
+      if(!b||!a||resultsLocked(a))return unavailable();
+      tab('reviews');
+      b.click();
+      b.closest('.u-list-item')?.scrollIntoView({block:'center'});
+      return;
+    }
+    const a=currentAttempts().find(row=>row.id===id);
+    if(!a)return unavailable();
+    if(action==='round'){
+      if(!a.material_id || !materials.some(m=>m.id===a.material_id) ||
+         !String(a.cycle_id||'').startsWith('整卷 '+a.material_id+' / '))return unavailable();
+      paper=a.material_id;skill='full';cycle=a.cycle_id;
+      if(!remaining())return notice('这一轮整卷已完成，可从最近交卷打开作品。');
+      full=true;tab('practice');lockSelection(true);await step(true);return;
+    }
+    if(action==='draft' && a.status==='draft'){
+      if(String(a.cycle_id||'').startsWith('整卷 '+a.material_id+' / '))return returnToWork('round',id,materials);
+      return openAttempt(a.id);
+    }
+    if(a.status!=='submitted'||resultsLocked(a))return unavailable();
+    if(action==='result')return openAttempt(a.id);
+    if(action==='feedback'){
+      const b=findButton('[data-feedback-attempt]','feedbackAttempt');
+      if(b){b.click();return;}
+    }
+    return unavailable();
+  }
 
   function status(message) {
     if (!panel) {
@@ -56,6 +107,7 @@ window.createCetIeltsRound = function ({loadMaterial, openAttempt, currentAttemp
 
   return {
     async prepare(materials) {
+      if(query.has('entry'))return returnToWork(query.get('entry'),query.get('record'),materials);
       if (!paper || !materials.some(m => m.id === paper) || !['full', ...tasks.map(t => t[0])].includes(skill)) return;
       $('uMaterial').value = paper;
       tab('practice');
@@ -90,7 +142,7 @@ window.createCetIeltsRound = function ({loadMaterial, openAttempt, currentAttemp
       }
       if (!$('uSession').hidden) $('uStart').hidden = true;
     },
-    holdsResults(a) { return full && a.cycle_id === cycle && a.material_id === paper && !!remaining(); },
+    holdsResults(a) { return resultsLocked(a) || (full && a.cycle_id === cycle && a.material_id === paper && !!remaining()); },
     async submitted(a) {
       if (!full || a.cycle_id !== cycle || a.material_id !== paper) return;
       if (a.task === 'w1' && a.conditions.writing_pair) {

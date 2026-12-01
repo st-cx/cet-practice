@@ -115,7 +115,7 @@ function KaoyanDraft({ q, answer, material, submitted, saving, markBase, review,
     {sentence && q.stem && <blockquote className="ky-sentence" lang="en" data-mark-index={markBase}>{q.stem}</blockquote>}
     {!essay && !sentence && <div className="ky-slot-hint">英译汉（整篇）：对照原文逐段书写译文。</div>}
     {review ? (essay && target ? <div className="ky-slot-hint">字数要求：{target.label}</div> : null) : <>
-      <div className="hint">此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。</div>
+      <div className="hint">{submitted ? '这是交卷时的原稿，可打开改稿页对照本题参考修改。' : '在这里写初稿。交卷后可对照本题参考修改，也可以留空交卷。'}</div>
       <textarea className="essay" value={text} disabled={submitted || saving}
         placeholder={essay ? '（可选）在此记录你的作文草稿…' : '（可选）在此记录你的译文草稿…'}
         aria-label={essay ? `第 ${q.q_no} 题作文草稿` : `第 ${q.q_no} 题译文草稿`} onChange={e => onDraft(e.target.value)}/>

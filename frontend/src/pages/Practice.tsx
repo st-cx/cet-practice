@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getSession, saveState, markRevealed, submitSession,
   questionDetail, addFavorite, delFavorite, favoritesList, restartSession,
@@ -11,6 +11,7 @@ import MaterialPanel from '../components/MaterialPanel'
 import MarkableMaterial from '../components/MarkableMaterial'
 import { parseReadingTranslation } from '../readingTranslation'
 import QuestionCard from '../components/QuestionCard'
+import WritingRevision from '../components/WritingRevision'
 import ScratchDrawer from '../components/ScratchDrawer'
 import AttemptClock, { clockText } from '../components/AttemptClock'
 import Icon from '../components/Icon'
@@ -29,6 +30,11 @@ const KAOYAN_BILINGUAL = ['cloze', 'reading1', 'matching']
 
 export default function Practice() {
   const { sid } = useParams()
+  const [search] = useSearchParams()
+  const selectedTrack = search.get('track') || ''
+  const returnTrack = ['one', 'two', 'historical'].includes(selectedTrack) ? selectedTrack : ''
+  const requestedRevision = search.get('revision')
+  const [revisionUid, setRevisionUid] = useState<string | null>(null)
   const nav = useNavigate()
   const [data, setData] = useState<any | null>(null)
   const [err, setErr] = useState('')
@@ -69,6 +75,12 @@ export default function Practice() {
   const groupPositions = useRef<Record<string, string>>({})
   const pendingReveals = useRef(new Set<Promise<any>>())
   const submitted = !!data?.session?.submitted_at
+  const revisionQuestions = useMemo(() => submitted ? data.questions.filter((q: any) => q.qtype === 'essay' || q.qtype === 'translation') : [], [data, submitted])
+  useEffect(() => {
+    if (!requestedRevision) return
+    const target = requestedRevision === 'first' ? revisionQuestions[0] : revisionQuestions.find((q: any) => q.uid === requestedRevision)
+    if (target) setRevisionUid(target.uid)
+  }, [requestedRevision, revisionQuestions])
   const strictLimit: number | null = data?.session.strict_test?.limit_sec ?? null
   const strictAttempt = strictLimit !== null
   const strictTimeUp = strictAttempt && !submitted && strictLeft === 0
@@ -598,7 +610,7 @@ export default function Practice() {
           <button className="icon-btn back-btn" aria-label="返回试卷库" title="返回试卷库" disabled={submitting || restarting} onClick={async () => { try { if (!strictTimeUp) { refreshClock(); await persist(true) } nav('/') } catch { /* Keep unsaved answers visible. */ } }}><Icon name="back" size={19}/></button>
           <div className="practice-title">
             <b className="title">{fullMode || sectionTest ? paperTitle(paperRow(paper.paper_key)) : `${kaoyan ? paperTitle(paperRow(materialPaper)) : materialPaper} · 当前材料`}</b>
-            <span>{EXAM_NAME[examOf(paperRow(materialPaper))]} · {mock ? '全真模考' : fullMode ? '整卷练习' : strictAttempt ? '严格模考' : sectionTest ? '专项测试' : '错题重做'} · 客观题已答 {objAnswered}/{objQs.length}{savedTip && <em className="saved-tip"><Icon name="check" size={13}/>{savedTip}</em>}</span>
+            <span>{EXAM_NAME[examOf(paperRow(materialPaper))]} · {mock ? '全真模考' : fullMode ? '整卷练习' : strictAttempt ? '严格模考' : sectionTest ? '专项测试' : '错题重做'} · {objQs.length ? `客观题已答 ${objAnswered}/${objQs.length}` : '写作与翻译自评'}{savedTip && <em className="saved-tip"><Icon name="check" size={13}/>{savedTip}</em>}</span>
           </div>
           <AttemptClock sessionKey={data.session.session_key} elapsed={shownElapsed}
             strictLimit={strictLimit ?? data.session.mock?.total_sec ?? null}
@@ -706,6 +718,12 @@ export default function Practice() {
       </div>
       <div className="practice-content">
       {submitted && result && <ResultHero result={result} exam={exam} paper={paperRow(paper.paper_key)} fullMode={fullMode}/>}
+      {submitted && <div className="revision-actions">
+        {!!revisionQuestions.length && <button onClick={() => setRevisionUid(revisionQuestions[0].uid)}>写作与翻译改稿</button>}
+        <Link to={`/learn?exam=${exam}${exam === 'kaoyan' && returnTrack ? '&track=' + returnTrack : ''}`}>回到学习安排</Link>
+      </div>}
+      {submitted && revisionUid && revisionQuestions.some((q: any) => q.uid === revisionUid) &&
+        <WritingRevision sid={Number(sid)} questions={revisionQuestions} initial={revisionUid} onClose={() => setRevisionUid(null)}/>}
       <MarkableMaterial key={`${materialPaper}:${activeSection}`} paper={materialPaper} section={activeSection} questionUid={focusedQuestion?.uid}>
       <div className="split">
         <div className="material">
@@ -788,6 +806,8 @@ export default function Practice() {
                 paragraphLabels={q.qtype === 'match' ? (ownMat?.content?.paragraphs || []).map((p: any) => p.label) : paragraphLabels}
                 kaoyanMaterial={kaoyan ? pickMaterial(ownSections[q.section], q.group_key, exam) : undefined}
               />
+              {submitted && (q.qtype === 'essay' || q.qtype === 'translation') &&
+                <button className="revision-entry" onClick={() => setRevisionUid(q.uid)}>修改这道{q.qtype === 'essay' ? '写作' : '翻译'}题</button>}
               </Fragment>
             )
           })}
@@ -817,6 +837,16 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
   const R = 52, C = 2 * Math.PI * R
   // Kaoyan results may carry the old CET labels; both read in exam order. CET keeps the stored order.
   const perSection = Object.entries(result.per_section || {})
+  if (!perSection.length) {
+    const rows = Object.values(result.detail || {}) as {kind?: string; text?: string}[]
+    if (rows.length && rows.every(row => row.kind === 'subjective')) {
+      const answered = rows.filter(row => row.text?.trim()).length
+      return <section className="card" aria-label="交卷结果"><h2>写译练习已交卷</h2>
+        <p>已写 {answered} / {rows.length} 题。打开「写作与翻译改稿」可查看本题参考，记录二稿和修改理由。</p>
+        {result.auto_submitted && <p>时间到，已自动交卷</p>}
+      </section>
+    }
+  }
   if (kaoyan) perSection.sort(([a], [b]) => resultSectionRank(a, exam) - resultSectionRank(b, exam))
   const year = Number(typeof paper === 'object' ? paper?.year : 0)
   return (

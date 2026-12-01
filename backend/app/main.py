@@ -27,7 +27,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import cet_media, db, ielts, kaoyan, mock_exam, reading_review, study_tools, vocabulary
+from . import cet_media, db, ielts, kaoyan, learning, mock_exam, reading_review, study_tools, vocabulary, writing_revision
 
 PROJECT = Path(os.environ.get("CET6_PROJECT_DIR", Path(__file__).resolve().parents[2]))
 ROOT = Path(os.environ.get("CET_RESOURCE_ROOT", os.environ.get("CET6_RESOURCE_ROOT", PROJECT / "resources")))
@@ -51,6 +51,7 @@ def _audio_available(path):
 
 app = FastAPI(title="四六级研习室", docs_url=None, redoc_url=None)
 app.include_router(ielts.routes(ROOT))
+app.include_router(learning.routes(_audio_available))
 
 
 @app.middleware("http")
@@ -436,6 +437,7 @@ class RevealBody(BaseModel):
 class SectionTestBody(BaseModel):
     paper_key: str = Field(min_length=1, max_length=100)
     sections: list[Literal["listening", "cloze", "matching", "reading1", "reading2", "writing", "translation"]] = Field(min_length=1, max_length=7)
+    reading_groups: list[str] | None = Field(default=None, min_length=1, max_length=50)
     strict_minutes: int | None = Field(default=None, strict=True, ge=1, le=mock_exam.MAX_LIMIT_MINUTES)
 
 
@@ -523,10 +525,18 @@ def create_section_test(body: SectionTestBody):
         paper = _paper_or_404(conn, body.paper_key)
         sections = set(body.sections)
         order = "q_no" if paper["exam_type"] == "kaoyan" else f"{SECTION_ORDER_SQL}, q_index"
-        rows = conn.execute(f"SELECT uid, section FROM questions WHERE paper_id=? ORDER BY {order}", (paper["id"],))
+        rows = conn.execute(f"SELECT uid, section, group_key FROM questions WHERE paper_id=? ORDER BY {order}", (paper["id"],))
         scoped = [row for row in rows if row["section"] in sections]
         if {row["section"] for row in scoped} != sections:
             raise HTTPException(400, "这套卷缺少所选题型")
+        if body.reading_groups is not None:
+            if paper["exam_type"] != "kaoyan" or "reading1" not in sections:
+                raise HTTPException(400, "按篇选择需要勾选本套考研卷的阅读理解")
+            chosen = set(body.reading_groups)
+            available = {row["group_key"] or "main" for row in scoped if row["section"] == "reading1"}
+            if not chosen <= available:
+                raise HTTPException(400, "这套卷没有所选阅读篇目，请重新选择")
+            scoped = [r for r in scoped if r["section"] != "reading1" or (r["group_key"] or "main") in chosen]
         if "listening" in sections and not _audio_available(paper["audio_path"]):
             raise HTTPException(409, "这套卷的专项听力需要本地音频")
         scope = json.dumps([row["uid"] for row in scoped])
@@ -571,18 +581,40 @@ def _strict_test_status(session):
                                    session["elapsed_sec"] if session["submitted_at"] else None)
 
 
+def _running_exams(conn, paper_id=None):
+    now = time.time()
+    query = "SELECT * FROM sessions WHERE submitted_at IS NULL AND (mode='mock' OR strict_deadline_epoch>?)"
+    args = [now]
+    if paper_id is not None:
+        query += " AND paper_id=?"
+        args.append(paper_id)
+    for session in conn.execute(query, args):
+        if session["mode"] != "mock" or _mock_status(conn, session, now)["phase"] != "finished":
+            yield session
+
+
 def _active_exam_sections(conn, paper_id):
     """Protect the same questions when the learner opens their analysis from another app page."""
     sections = set()
-    now = time.time()
-    for session in conn.execute("SELECT * FROM sessions WHERE paper_id=? AND submitted_at IS NULL "
-                                "AND (mode='mock' OR strict_deadline_epoch>?)", (paper_id, now)):
+    for session in _running_exams(conn, paper_id):
         if session["mode"] == "mock":
-            if _mock_status(conn, session, now)["phase"] != "finished":
-                return set(SECTION_ORDER)
-        else:
-            sections.update(study_tools.scope_sections(conn, _scope_uids(conn, session)))
+            return set(SECTION_ORDER)
+        sections.update(study_tools.scope_sections(conn, _scope_uids(conn, session)))
     return sections
+
+
+def _guard_result_access(conn, uids):
+    """Allow disjoint attempt results, including a different passage of the same paper."""
+    locked = set()
+    for exam in _running_exams(conn):
+        locked.update(_scope_uids(conn, exam))
+    if locked.intersection(uids):
+        raise HTTPException(409, "这份作答含有正在模考的题目，请交卷后查看结果")
+    if not locked:
+        return set()
+    ids, ph = _ids(locked)
+    return {(r["paper_key"], r["section"], r["group_key"] or "main") for r in conn.execute(
+        f"SELECT DISTINCT paper_key,section,group_key FROM questions WHERE uid IN ({ph})", ids)}
 
 
 @app.post("/api/sessions/{sid}/restart")
@@ -698,6 +730,9 @@ def get_session(sid: int):
         uids = _scope_uids(conn, sess)
         ph = ",".join("?" for _ in uids)
         submitted = bool(sess["submitted_at"])
+        sealed_groups = _guard_result_access(conn, uids) if submitted or not (mock or strict) else set()
+        sealed_sections = {(key, section) for key, section, group in sealed_groups}
+        sealed_papers = {key for key, section in sealed_sections}
         rows = conn.execute(f"SELECT * FROM questions WHERE uid IN ({ph})", uids).fetchall()
         p = conn.execute("SELECT * FROM papers WHERE id=?", (sess["paper_id"],)).fetchone()
         paper_keys = sorted({r["paper_key"] for r in rows} | {p["paper_key"]})
@@ -707,8 +742,8 @@ def get_session(sid: int):
         exam_of = {key: papers[key]["exam_type"] if key in papers else kaoyan.exam_of_key(key) for key in paper_keys}
         ky = _kaoyan_context(conn, [r for r in rows if exam_of[r["paper_key"]] == "kaoyan"], with_answer=submitted)
         qs = [_question_public(r, submitted, exam_of[r["paper_key"]], ky) for r in rows]
-        if (mock or strict) and not submitted:
-            for question in qs:
+        for question in qs:
+            if ((mock or strict) and not submitted) or question["paper_key"] in sealed_papers:
                 question["source_file"] = None
                 question["source_url"] = None
         if p["exam_type"] == "kaoyan":
@@ -731,6 +766,11 @@ def get_session(sid: int):
         sections_by_paper = {}
         kaoyan_mats: dict[str, list] = {}
         for r in smats:
+            if (r["paper_key"], r["section"]) in sealed_sections:
+                # Only the grouped postgraduate reading materials are reliably passage-specific.
+                if (exam_of[r["paper_key"]] != "kaoyan" or r["section"] != "reading1"
+                        or (r["paper_key"], r["section"], r["group_key"] or "main") in sealed_groups):
+                    continue
             if active_sections is not None and r["section"] not in active_sections:
                 continue
             if test_sections is not None and r["section"] not in test_sections:
@@ -755,7 +795,10 @@ def get_session(sid: int):
         if kaoyan_mats:
             ids = [papers[key]["id"] for key in kaoyan_mats]
             layouts = {**_kaoyan_layouts(conn, [pid for pid in ids if pid not in ky.layouts]), **ky.layouts}
+            reading_groups = {(q["paper_key"], q["group_key"] or "main") for q in qs if q["section"] == "reading1"}
             for key, mats in kaoyan_mats.items():
+                if section_test:
+                    mats = [r for r in mats if r["section"] != "reading1" or (key, r["group_key"] or "main") in reading_groups]
                 # Reference translations, model essays and paragraph translations appear only after submission.
                 sections_by_paper[key] = kaoyan.materials(mats, layouts.get(papers[key]["id"]), include_refs=submitted)
         result = {
@@ -785,7 +828,7 @@ def get_session(sid: int):
             "audio_edition": AUDIO_EDITION,
             "papers_by_key": {key: _paper_brief(row) for key, row in papers.items()},
         }
-        kaoyan_papers = [row for row in papers.values() if row["exam_type"] == "kaoyan"]
+        kaoyan_papers = [row for row in papers.values() if row["exam_type"] == "kaoyan" and row["paper_key"] not in sealed_papers]
         if ((active_sections is not None and "listening" not in active_sections) or
                 (test_sections is not None and "listening" not in test_sections)):
             result["audio_url"] = None
@@ -910,6 +953,8 @@ def submit_session(sid: int):
         session = _session_or_404(conn, sid)
         mock = _mock_status(conn, session)
         strict = _strict_test_status(session)
+        if session["submitted_at"] or (not mock and not strict):
+            _guard_result_access(conn, _scope_uids(conn, session))
         if mock and not session["submitted_at"] and mock["phase"] in {"writing", "listening"}:
             raise HTTPException(409, "阅读与翻译阶段开放主动交卷")
         clock = mock or strict
@@ -1022,9 +1067,11 @@ def _grade_session(conn, sess, *, elapsed_sec=None, automatic=False):
 def get_result(sid: int):
     conn = db.connect()
     try:
+        conn.execute("BEGIN")
         sess = _session_or_404(conn, sid)
         if not sess["result_json"]:
             raise HTTPException(400, "尚未交卷")
+        _guard_result_access(conn, _scope_uids(conn, sess))
         return json.loads(sess["result_json"])
     finally:
         conn.close()
@@ -1121,6 +1168,54 @@ def _question_details(conn, uid, session):
     q["note"] = note["text"] if note else ""
     q["favorite"] = bool(fav)
     return q
+
+
+def _writing_attempt(conn, sid, uid):
+    session = _session_or_404(conn, sid)
+    if not session["submitted_at"]:
+        raise HTTPException(409, "交卷后可修改写作与翻译")
+    result = json.loads(session["result_json"] or "{}").get("detail", {}).get(uid)
+    if not result or result.get("kind") != "subjective" or uid not in _scope_uids(conn, session):
+        raise HTTPException(404, "本次作答没有这道主观题")
+    question = conn.execute("SELECT section,paper_id,qtype FROM questions WHERE uid=?", (uid,)).fetchone()
+    if not question or question["qtype"] not in writing_revision.TYPES:
+        raise HTTPException(404, "题目不支持改稿")
+    if question["section"] in _active_exam_sections(conn, question["paper_id"]):
+        raise HTTPException(409, "当前正在考这套卷的对应题型，交卷后再改稿")
+    return session, result
+
+
+@app.get("/api/sessions/{sid}/writing-revision/{uid}")
+def writing_comparison(sid: int, uid: str):
+    with closing(db.connect()) as conn:
+        conn.execute("BEGIN")
+        session, result = _writing_attempt(conn, sid, uid)
+        saved = json.loads(session["writing_revisions_json"]).get(uid)
+        return writing_revision.comparison(_question_details(conn, uid, sid), result.get("text") or "",
+                                           saved, session["session_key"])
+
+
+@app.put("/api/sessions/{sid}/writing-revision/{uid}")
+def save_writing_revision(sid: int, uid: str, body: writing_revision.RevisionInput):
+    with closing(db.connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        session, _ = _writing_attempt(conn, sid, uid)
+        revisions = json.loads(session["writing_revisions_json"])
+        old = revisions.get(uid, {})
+        if session["session_key"] != body.session_key:
+            raise HTTPException(409, "作答记录已更换，请重新打开")
+        if not body.text.strip() or not body.reason.strip():
+            raise HTTPException(422, "请填写二稿和修改理由")
+        if old.get("text") == body.text and old.get("reason") == body.reason:
+            return old
+        if body.expected_at != old.get("updated_at"):
+            raise HTTPException(409, "已有另一份二稿更新，请保留本页内容，重新打开后核对")
+        entry = {"text":body.text, "reason":body.reason, "updated_at":datetime.now().isoformat(timespec="microseconds")}
+        revisions[uid] = entry
+        conn.execute("UPDATE sessions SET writing_revisions_json=? WHERE id=?",
+                     (json.dumps(revisions, ensure_ascii=False), sid))
+        conn.commit()
+        return entry
 
 
 class ReadingReflection(BaseModel):
@@ -1865,6 +1960,15 @@ def _prepare_backup(conn, data):
                     raise HTTPException(400,"备份中阅读错因或证据无效")
                 review["updated_at"] = _backup_time(review["updated_at"],"阅读复盘")
         session["reading_reviews_json"] = json.dumps(reviews,ensure_ascii=False)
+        revisions = _backup_json(session.get("writing_revisions_json", "{}"), dict, "写作与翻译二稿")
+        if revisions:
+            details = json.loads(result)["detail"] if result else {}
+            for uid, entry in revisions.items():
+                if (uid not in allowed or questions[uid]["qtype"] not in writing_revision.TYPES
+                        or details.get(uid, {}).get("kind") != "subjective" or not writing_revision.valid_record(entry)):
+                    raise HTTPException(400, "备份中的二稿或修改理由无效")
+                entry["updated_at"] = _backup_time(entry["updated_at"], "二稿修改时间")
+        session["writing_revisions_json"] = json.dumps(revisions, ensure_ascii=False)
         session["_scope"] = allowed
     session_keys = [s["session_key"] for s in prepared["sessions"] if s.get("session_key")]
     if len(session_keys) != len(set(session_keys)):
@@ -1922,6 +2026,13 @@ def _merge_session_annotations(conn, current, incoming):
     changed = False
     reviews = json.loads(current["reading_reviews_json"])
     current_results = json.loads(current["result_json"] or "{}").get("detail",{})
+    revisions = json.loads(current["writing_revisions_json"])
+    incoming_results = json.loads(incoming.get("result_json") or "{}").get("detail", {})
+    for uid, entry in json.loads(incoming["writing_revisions_json"]).items():
+        if (current_results.get(uid) == incoming_results.get(uid) and uid in current_results
+                and (uid not in revisions or _time_number(entry["updated_at"]) > _time_number(revisions[uid]["updated_at"]))):
+            revisions[uid] = entry
+            changed = True
     for uid,review in json.loads(incoming["reading_reviews_json"]).items():
         old = reviews.get(uid)
         if current_results.get(uid,{}).get("verdict") == "wrong" and (not old or _time_number(review["updated_at"]) > _time_number(old["updated_at"])):
@@ -1939,8 +2050,9 @@ def _merge_session_annotations(conn, current, incoming):
             times[uid] = when
             changed = True
     if changed:
-        conn.execute("UPDATE sessions SET scratch_json=?, reveal_times_json=?, revealed_uids=?, reading_reviews_json=? WHERE id=?",
-                     (json.dumps(drafts, ensure_ascii=False), json.dumps(times), json.dumps(sorted(revealed)), json.dumps(reviews,ensure_ascii=False), current["id"]))
+        conn.execute("UPDATE sessions SET scratch_json=?, reveal_times_json=?, revealed_uids=?, reading_reviews_json=?, writing_revisions_json=? WHERE id=?",
+                     (json.dumps(drafts, ensure_ascii=False), json.dumps(times), json.dumps(sorted(revealed)),
+                      json.dumps(reviews,ensure_ascii=False), json.dumps(revisions,ensure_ascii=False), current["id"]))
 
 
 @app.post("/api/backup/import")
@@ -2011,13 +2123,14 @@ def backup_import(body: BackupImport, merge: bool = Query(True)):
                 "INSERT INTO sessions(id, paper_id, mode, started_at, updated_at, submitted_at, "
                 "answers_json, current_uid, elapsed_sec, audio_pos, revealed_uids, result_json, scope_json, "
                 "audio_paper_key, state_revision, session_key, mock_started_epoch, scratch_json, reveal_times_json, "
-                "strict_limit_sec, strict_deadline_epoch, reading_reviews_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "strict_limit_sec, strict_deadline_epoch, reading_reviews_json, writing_revisions_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (s["id"], s["paper_id"], s.get("mode", "full"),
                  s.get("started_at"), s.get("updated_at"), s.get("submitted_at"),
                  s["answers_json"], s.get("current_uid"), s["elapsed_sec"], s["audio_pos"],
                  s["revealed_uids"], s.get("result_json"), s["scope_json"],
                  s.get("audio_paper_key"), s["state_revision"], s["session_key"], s.get("mock_started_epoch"),
-                 s["scratch_json"], s["reveal_times_json"], s["strict_limit_sec"], s["strict_deadline_epoch"], s["reading_reviews_json"]),
+                 s["scratch_json"], s["reveal_times_json"], s["strict_limit_sec"], s["strict_deadline_epoch"],
+                 s["reading_reviews_json"], s["writing_revisions_json"]),
             )
             counts["sessions"] += 1
         for row in d["wrong_book"]:

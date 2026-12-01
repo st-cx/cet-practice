@@ -19,6 +19,13 @@
 .ielts-card h3 { margin: 24px 0 10px; font-size: 1.05rem; }
 .ielts-card details { margin: 17px 0; }
 .ielts-card summary { cursor: pointer; color: var(--primary-ink); }
+.ielts-activity { margin-bottom: 16px; }
+.ielts-activity ul { list-style: none; padding: 0; margin: 0; }
+.ielts-activity li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--border); }
+.ielts-activity li strong { overflow-wrap: anywhere; }
+.ielts-activity li small { margin-top: 3px; }
+.ielts-activity h3 small { display: inline; font-weight: 400; }
+.ielts-activity details { margin: 8px 0; }
 .ielts-links { margin-top: 10px; }
 .ielts-textbtn { display: block; margin-top: 24px; }
 .ielts-note { border-inline-start: 3px solid var(--border-strong); padding-left: 10px; }

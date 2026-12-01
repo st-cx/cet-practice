@@ -240,7 +240,7 @@ export default function QuestionCard({
       {!kaoyan && (q.qtype === 'essay' || q.qtype === 'translation') && (
         <>
           <div className="hint">
-            此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。
+            {submitted ? '这是交卷时的原稿。打开改稿页可对照本题参考、另存二稿。' : '在这里写初稿。交卷后可对照本题参考修改，也可以留空交卷。'}
           </div>
           <textarea
             className="essay"

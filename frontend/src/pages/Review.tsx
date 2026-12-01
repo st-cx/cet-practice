@@ -5,7 +5,7 @@ import QuestionDetailModal from '../components/QuestionDetailModal'
 import VocabularyDrill, { type VocabularyItem } from '../components/VocabularyDrill'
 import Icon from '../components/Icon'
 import { KIND_CN, exportFileName, filterMarks, formatTime, groupMarks, keyOf, kind, locationLabel, markItems, markStats, marksCsv, paperLabel, sectionLabel, vocabularyText, type Bucket } from '../markStats'
-import { EXAM_NAME, examOf, groupLabel, paperTitle, readExam, saveExam, sectionLabel as sectionName, type Exam } from '../exam'
+import { EXAM_NAME, examOf, groupLabel, isExam, paperTitle, readExam, saveExam, sectionLabel as sectionName, type Exam } from '../exam'
 
 const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语']]
 // CET rows have no exam_type and keep their original look (raw paper key, API label, listening placeholder);
@@ -87,7 +87,10 @@ export default function Review() {
   const [detailUid, setDetailUid] = useState<string | null>(null)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [exam, setExam] = useState<Exam>(() => readExam())
+  const [exam, setExam] = useState<Exam>(() => {
+    const requested = params.get('exam')
+    return isExam(requested) ? requested : readExam()
+  })
   // Rows from the API: kaoyan rows carry exam_type, CET rows are classified by their key prefix.
   const belongs = (row: any) => examOf(row) === exam
   const favsShown = favs.filter(belongs), histShown = hist.filter(belongs), wrongInExam = wrong?.filter(belongs)

@@ -1,15 +1,16 @@
-"""Expose the local IELTS catalog without returning private paths, answer keys or study records."""
+"""Expose the local IELTS catalog and limited study activity from the four-skill workspace."""
 import json
 import os
 from pathlib import Path
 import re
 from typing import Literal
 from urllib.parse import urlencode, urlsplit
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .ielts_sources import SOURCES
 
@@ -17,6 +18,11 @@ from .ielts_sources import SOURCES
 class ExamChoice(BaseModel):
     paper: str
     skill: Literal["full", "L", "R", "W1", "W2", "S"]
+
+
+class SavedWork(BaseModel):
+    action: Literal["round", "draft", "result", "feedback", "review"]
+    id: str = Field(min_length=1, max_length=256)
 
 
 def read(path):
@@ -77,14 +83,12 @@ def routes(resources):
         filename = Path(urlsplit(item["url"]).path).name
         return FileResponse(path, filename=filename, content_disposition_type="inline")
 
-    @router.post("/open")
-    def open_exam(choice: ExamChoice, request: Request):
+    def require_local_origin(request: Request):
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
             raise HTTPException(403, "请从本机雅思试卷库打开。")
-        local = read(cache / "library.json")
-        if not any(test["id"] == choice.paper and test["type"] == "graded" for b in local.get("books", []) for test in b["tests"]):
-            raise HTTPException(404, "这套试卷尚未接入在线作答。")
+
+    def engine_url(request: Request):
         launcher = getattr(request.app.state, "open_ielts_engine", None)
         try:
             base = launcher() if launcher else os.getenv("CET_IELTS_ENGINE_URL", "")
@@ -97,6 +101,36 @@ def routes(resources):
                 raise ValueError("雅思服务身份未通过核对")
         except (OSError, ValueError, RuntimeError) as error:
             raise HTTPException(503, f"无法打开雅思四项服务。{error}") from error
-        return {"url": base.rstrip("/") + "/?" + urlencode({"paper": choice.paper, "skill": choice.skill})}
+        return base.rstrip("/")
+
+    @router.post("/open")
+    def open_exam(choice: ExamChoice, request: Request):
+        require_local_origin(request)
+        local = read(cache / "library.json")
+        if not any(test["id"] == choice.paper and test["type"] == "graded" for b in local.get("books", []) for test in b["tests"]):
+            raise HTTPException(404, "这套试卷尚未接入在线作答。")
+        return {"url": engine_url(request) + "/?" + urlencode({"paper": choice.paper, "skill": choice.skill})}
+
+    @router.post("/progress")
+    def progress(request: Request):
+        require_local_origin(request)
+        base = engine_url(request)
+        try:
+            with build_opener(ProxyHandler({})).open(base + "/api/study-progress", timeout=8) as response:
+                data = json.load(response)
+            if not isinstance(data, dict) or not all(isinstance(data.get(k), list) for k in ("drafts", "recent", "reviews", "locked_papers")):
+                raise ValueError("学习档案格式不同")
+            return data
+        except HTTPError as error:
+            if error.code == 404:
+                raise HTTPException(503, "请更新雅思四项接入脚本并重启四项服务，然后刷新档案。") from error
+            raise HTTPException(503, "雅思四项暂时无法读取学习档案。") from error
+        except (ValueError, OSError) as error:
+            raise HTTPException(503, "暂时无法读取学习档案，可刷新重试。") from error
+
+    @router.post("/return")
+    def return_to_work(target: SavedWork, request: Request):
+        require_local_origin(request)
+        return {"url": engine_url(request) + "/?" + urlencode({"entry": target.action, "record": target.id})}
 
     return router

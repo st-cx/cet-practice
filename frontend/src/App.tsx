@@ -15,8 +15,10 @@ import { saveExam } from './exam'
 const BRAND = '英语研习室'
 const FrequencyWords = lazy(() => import('./pages/FrequencyWords'))
 const Ielts = lazy(() => import('./pages/Ielts'))
+const Learning = lazy(() => import('./pages/Learning'))
 const NAV: { to: string; label: string; short: string; icon: IconName }[] = [
   { to: '/', label: '试卷库', short: '试卷', icon: 'grid' },
+  { to: '/learn', label: '学习安排', short: '学习', icon: 'calendar' },
   { to: '/ielts', label: '雅思考试', short: '雅思', icon: 'book' },
   { to: '/review', label: '复习空间', short: '复习', icon: 'review' },
   { to: '/report', label: '题库报告', short: '报告', icon: 'chart' },
@@ -33,7 +35,7 @@ export default function App() {
   const { pathname } = useLocation()
   const mockExam = pathname.startsWith('/mock/')
   const practicing = mockExam || pathname.startsWith('/practice/')
-  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname === '/ielts' ? '雅思考试' : pathname === '/cet4-words' ? '四级高频词' : pathname.startsWith('/listening/') ? '听力精听' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
+  const title = mockExam ? '全真模考' : practicing ? '专注练习' : pathname === '/learn' ? '学习安排' : pathname === '/ielts' ? '雅思考试' : pathname === '/cet4-words' ? '四级高频词' : pathname.startsWith('/listening/') ? '听力精听' : pathname.startsWith('/print/') ? '原卷与答题纸' : pathname === '/review' ? '复习空间' : pathname === '/report' ? '题库报告' : pathname === '/backup' ? '备份与恢复' : '试卷库'
   useEffect(() => { document.title = `${title} · ${BRAND}`; window.scrollTo(0, 0) }, [pathname, title])
   return <div className={`app${practicing ? ' is-practicing' : ''}`}>
     <a className="skip-link" href="#main-content" onClick={e => {
@@ -63,6 +65,7 @@ export default function App() {
       <main id="main-content" tabIndex={-1}><Routes>
         <Route path="/preview/*" element={<PreviewRedirect/>}/>
         <Route path="/" element={<Papers/>}/>
+        <Route path="/learn" element={<Suspense fallback={<p role="status">正在打开学习安排…</p>}><Learning/></Suspense>}/>
         <Route path="/ielts" element={<Suspense fallback={<p role="status">正在打开雅思试卷库…</p>}><Ielts/></Suspense>}/>
         <Route path="/practice/:sid" element={<Practice key={pathname}/>}/>
         <Route path="/mock/:sid" element={<MockExam key={pathname}/>}/>

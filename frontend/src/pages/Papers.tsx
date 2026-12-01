@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { listPapers, createSession, createMock, answerCheckEntries, answerCheckLabel } from '../api'
 import Icon from '../components/Icon'
 import SectionTestPicker from '../components/SectionTestPicker'
-import { CET_SECTION_CN, EXAMS, EXAM_CODE, EXAM_NAME, KAOYAN_SECTION_CN, KAOYAN_SECTION_ORDER, TRACK_NAME, TRACK_ORDER, TRACK_SHORT, paperTitle, readExam, saveExam, trackOf, type Exam, type Track } from '../exam'
+import { CET_SECTION_CN, EXAMS, EXAM_CODE, EXAM_NAME, KAOYAN_SECTION_CN, KAOYAN_SECTION_ORDER, TRACK_NAME, TRACK_ORDER, TRACK_SHORT, isExam, paperTitle, readExam, saveExam, trackOf, type Exam, type Track } from '../exam'
 const SECTIONS = CET_SECTION_CN
 const STATUS: Record<string, string> = { not_started: '未开始', in_progress: '进行中', done: '已完成' }
 
@@ -44,9 +44,12 @@ function greeting() {
 
 export default function Papers() {
   const nav = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const linkedExam = params.get('exam'), linkedPaper = params.get('paper'), linkedTrack = params.get('track')
   const [papers, setPapers] = useState<any[] | null>(null)
   const [papersExam, setPapersExam] = useState<Exam | ''>('')
-  const [exam, setExam] = useState<Exam>(() => readExam())
+  const [savedExam, setExam] = useState<Exam>(() => readExam())
+  const exam = isExam(linkedExam) ? linkedExam : savedExam
   const [date, setDate] = useState(''), [section, setSection] = useState(''), [status, setStatus] = useState('')
   const [search, setSearch] = useState(''), [sort, setSort] = useState('newest')
   const [track, setTrack] = useState<Track | ''>(readTrack)
@@ -55,6 +58,28 @@ export default function Papers() {
   const [sectionTestPaper, setSectionTestPaper] = useState<any>(null)
   const [mockError, setMockError] = useState('')
   const [reload, setReload] = useState(0)
+  useEffect(() => {
+    if (exam !== 'kaoyan' || linkedPaper || !isTrack(linkedTrack)) return
+    setTrack(linkedTrack); saveTrack(linkedTrack)
+    setDate(''); setSection(''); setStatus(''); setSearch('')
+  }, [exam, linkedPaper, linkedTrack])
+  // A learning-plan link must not inherit a previous visit's incompatible track or search filters.
+  useEffect(() => {
+    if (!linkedPaper || !papers || papersExam !== exam) return
+    const target = papers.find(p => p.paper_key === linkedPaper)
+    if (!target) { setErr('题库中没有这套卷，可按年份或卷别重新选择。'); return }
+    setDate(''); setSection(''); setStatus(''); setSearch(linkedPaper)
+    if (exam === 'kaoyan') setTrack(trackOfPaper(target))
+    setSectionTestPaper(target)
+  }, [exam, linkedPaper, papers, papersExam])
+  function closePicker() {
+    setSectionTestPaper(null)
+    if (!linkedPaper) return
+    const next = new URLSearchParams(params)
+    next.delete('paper'); next.delete('section')
+    if (exam === 'kaoyan' && sectionTestPaper) next.set('track', trackOfPaper(sectionTestPaper))
+    setParams(next, { replace: true })
+  }
   // The previous list stays visible (dimmed) while the other exam loads, so the switch never jumps away.
   useEffect(() => { let live = true; saveExam(exam); setErr(''); listPapers(new URLSearchParams({ exam })).then(d => { if (live) { setPapers(d.papers); setPapersExam(exam) } }).catch(e => { if (live) { setPapers(null); setErr(e.message || String(e)) } }); return () => { live = false } }, [exam, reload])
   const switching = papersExam !== exam
@@ -95,6 +120,12 @@ export default function Papers() {
   function clearFilters() { reset(); if (kaoyan) chooseTrack('') }
   function chooseTrack(next: Track | '') {
     setTrack(next); saveTrack(next)
+    if (linkedTrack) {
+      const query = new URLSearchParams(params)
+      if (next) query.set('track', next)
+      else query.delete('track')
+      setParams(query, { replace: true })
+    }
     // A year the chosen track never had would leave an empty list that the year select can no longer show.
     if (date && next && !(papers || []).some(p => String(p.year) === date && trackOfPaper(p) === next)) setDate('')
   }
@@ -121,7 +152,9 @@ export default function Papers() {
   }
   // Keep the exam switch usable after a failed request, including a failure on the stored board.
   const examSwitch = <div className="exam-switch" role="group" aria-label="选择考试">
-          {EXAMS.map(e => <button key={e.value} className={exam === e.value ? 'active' : ''} aria-pressed={exam === e.value} onClick={() => { if (exam !== e.value) { reset(); setExam(e.value) } }}>
+          {EXAMS.map(e => <button key={e.value} className={exam === e.value ? 'active' : ''} aria-pressed={exam === e.value} onClick={() => {
+            if (exam !== e.value) { reset(); setExam(e.value); setParams({ exam: e.value }, { replace: true }) }
+          }}>
             <span className="exam-num" aria-hidden="true">{e.num}</span><span className="exam-label"><b>{e.name}</b><small>{e.code}</small></span>
           </button>)}
           <button onClick={() => nav('/ielts')}><span className="exam-num" aria-hidden="true">雅</span><span className="exam-label"><b>雅思考试</b><small>IELTS</small></span></button>
@@ -179,7 +212,8 @@ export default function Papers() {
     </li>
   }
   return <div className={`library-page${switching ? ' switching' : ''}`} aria-busy={switching}>
-    {sectionTestPaper && <SectionTestPicker paper={sectionTestPaper} onClose={() => setSectionTestPaper(null)}
+    {sectionTestPaper && <SectionTestPicker key={sectionTestPaper.paper_key} paper={sectionTestPaper}
+      initialSection={linkedPaper === sectionTestPaper.paper_key ? params.get('section') || undefined : undefined} onClose={closePicker}
       onStart={id => { setSectionTestPaper(null); nav(`/practice/${id}`) }}/>}
     {mockIntro && <div className="modal-backdrop" onClick={() => { if (!busy) setMockIntro(null) }}>
       <div className="modal-dialog mock-intro" role="dialog" aria-modal="true" aria-labelledby="mock-intro-title"

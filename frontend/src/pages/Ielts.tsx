@@ -15,6 +15,57 @@ const tabs = [['exam','在线作答'], ['book','原书与录音'], ['official','
 const urlFor = (id: string) => '/api/ielts/files/' + encodeURIComponent(id)
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', { month:'long', day:'numeric', hour:'2-digit', minute:'2-digit' })
 
+type Activity = {
+  id: string; title: string; task: string; updated: string
+  action: 'round' | 'draft' | 'result' | 'feedback' | 'review'
+  done?: number; words?: number; answered?: number; recorded?: boolean
+  due?: string; number?: string|number; score?: number|null; total?: number|null; feedback?: boolean
+}
+type Progress = { drafts: Activity[]; recent: Activity[]; reviews: Activity[]; today: string; locked_papers: string[] }
+const taskNames: Record<string,string> = Object.fromEntries(skills.map(([,label,key])=>[key,label]))
+
+function activityDetail(row: Activity, today: string) {
+  if(row.action==='round') return '整卷已交 '+row.done+'/5 项 · 下一项为'+taskNames[row.task]
+  if(row.action==='review') {
+    const when=!row.due ? '未设日期' : row.due===today ? '今天到期' : row.due<today ? row.due+' 已到期' : row.due+' 复练'
+    return [row.number ? '第 '+row.number+' 题' : '',when].filter(Boolean).join(' · ')
+  }
+  if(row.action==='feedback') return row.feedback ? '已有批改，可对照原稿修订' : '已交卷，待批改'
+  if(row.action==='result') return row.score!=null && row.total!=null ? '客观题 '+row.score+' / '+row.total : '已交卷，可查看作答'
+  if(row.answered!=null) return '已填 '+row.answered+' 题'
+  if(row.words!=null) return '草稿 '+row.words+' 词'
+  return row.recorded ? '已保存录音' : '口语草稿'
+}
+
+function StudyActivity({data,refreshing,error,reload,open,opening}: {
+  data: Progress|null; refreshing: boolean; error: string; reload: ()=>void; open:(row:Activity)=>void; opening:boolean
+}) {
+  function group(title: string, rows: Activity[]) {
+    if(!rows.length) return null
+    const buttons={round:'继续整卷',draft:'继续作答',result:'查看交卷结果',feedback:'批改与修改',review:'开始复练'}
+    const render=(row: Activity)=><li key={row.action+'-'+row.id}>
+      <div><strong>{row.title} · {taskNames[row.task]}</strong><small>{activityDetail(row,data!.today)}{row.action!=='review' && row.updated ? ' · '+stamp(row.updated) : ''}</small></div>
+      <button disabled={opening||refreshing} onClick={()=>open(row)}>{buttons[row.action]}</button>
+    </li>
+    return <section><h3>{title} <small>{rows.length}</small></h3>
+      <ul>{rows.slice(0,3).map(render)}</ul>{rows.length>3 && <details><summary>再看 {rows.length-3} 条</summary><ul>{rows.slice(3).map(render)}</ul></details>}
+    </section>
+  }
+  const due=data?.reviews.filter(r=>r.due && r.due<=data.today).length||0
+  return <section className="ielts-card ielts-activity" aria-label="雅思学习档案">
+    <div className="ielts-section-head"><h2>我的雅思学习</h2><button onClick={reload} disabled={refreshing||opening}>刷新档案</button></div>
+    {error && <p role="alert">{error}</p>}
+    {refreshing && <p role="status">正在连接本机雅思档案…</p>}
+    {data && <>
+      {!data.drafts.length && !data.recent.length && !data.reviews.length && <p>从下方选一套卷开始。保存草稿后可在这里继续，交卷后可回看或批改。</p>}
+      {group('继续练习',data.drafts)}
+      {group(due ? '错题复练 · 到期 '+due+' 条' : '错题复练',data.reviews)}
+      {group('最近交卷',data.recent)}
+      {!!data.locked_papers.length && <p className="muted">进行中的限时卷可从「继续练习」进入，同卷的结果和复练将在完成后显示。</p>}
+    </>}
+  </section>
+}
+
 function PaperLink({book, page, label}: {book: Book; page?: number; label: string}) {
   return <a className="button" href={urlFor(book.file)+(page ? '#page='+page : '')} target="_blank" rel="noreferrer">{label}</a>
 }
@@ -53,11 +104,29 @@ export default function Ielts() {
   const [error,setError] = useState('')
   const [reload,setReload] = useState(0)
   const [opening,setOpening] = useState(false)
+  const [progress,setProgress] = useState<Progress|null>(null)
+  const [progressError,setProgressError] = useState('')
+  const [refreshing,setRefreshing] = useState(false)
+  const [refresh,setRefresh] = useState(0)
   useEffect(()=>{
     let live = true
     api<Library>('/api/ielts/library').then(d=>{ if(live){setData(d);setError('')} }).catch(e=>{ if(live)setError(e.message) })
     return ()=>{live=false}
   },[reload])
+  const activeTab=params.get('tab')||'exam'
+  useEffect(()=>{
+    if(!data?.engine || activeTab!=='exam')return
+    let active=true
+    const abort=new AbortController()
+    setRefreshing(true);setProgress(null);setProgressError('')
+    api<Progress>('/api/ielts/progress',{method:'POST',signal:abort.signal})
+      .then(p=>{if(active)setProgress(p)})
+      .catch(e=>{if(active)setProgressError(e.message)})
+      .finally(()=>{if(active)setRefreshing(false)})
+    const restore=(e: PageTransitionEvent)=>{if(e.persisted)setRefresh(n=>n+1)}
+    window.addEventListener('pageshow',restore)
+    return ()=>{active=false;abort.abort();window.removeEventListener('pageshow',restore)}
+  },[data?.engine,activeTab,refresh])
   if(!data) return <div role="status">{error ? <>{error} <button onClick={()=>setReload(n=>n+1)}>重新加载</button></> : '正在读取雅思资料…'}</div>
   const gradedBooks = data.books.filter(b=>b.tests.some(t=>t.type==='graded'))
   const tab = ['exam','book','official'].includes(params.get('tab')||'') ? params.get('tab')! : gradedBooks.length ? 'exam' : data.books.length ? 'book' : 'official'
@@ -83,10 +152,20 @@ export default function Ielts() {
       window.location.assign(url)
     } catch(e) {setError(e instanceof Error ? e.message : '未能启动雅思作答');setOpening(false)}
   }
+  async function openActivity(row: Activity) {
+    if(opening)return
+    setOpening(true);setProgressError('')
+    try {
+      const {url} = await api<{url:string}>('/api/ielts/return',{method:'POST',body:JSON.stringify({action:row.action,id:row.id})})
+      window.location.assign(url)
+    } catch(e){setProgressError(e instanceof Error?e.message:'未能打开学习档案');setOpening(false)}
+  }
   return <div className="ielts-page">
     <header className="ielts-heading"><div><h1>雅思考试</h1><p>选一套剑桥学术类试卷，练习听、读、写、说。培训类样题在「官方资料」中。</p></div>
       <div className="ielts-counts"><div><b>{count('graded')}</b>套在线作答</div><div><b>{count('paper')}</b>套原卷自测</div></div></header>
     <nav className="ielts-tabs" aria-label="雅思资料分类">{tabs.map(([v,n])=><button key={v} aria-pressed={tab===v} onClick={()=>select(v)}>{n}</button>)}</nav>
+    {tab==='exam' && data.engine && <StudyActivity data={progress} refreshing={refreshing} error={progressError}
+      reload={()=>setRefresh(n=>n+1)} open={openActivity} opening={opening}/>}
     <div className="ielts-card">
     {tab==='official' ? <Official data={data}/> : !book ? <p>这台电脑尚未接入相应的本机套卷。可打开「官方资料」练习公开样题。</p> : <>
       <div className="ielts-controls"><label>选择册次<select value={book.book} onChange={e=>select(tab,Number(e.target.value))}>{books.map(b=><option key={b.book} value={b.book}>剑桥雅思 {b.book}</option>)}</select></label>

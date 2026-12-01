@@ -1,0 +1,14 @@
+.section-test-picker .ky-passage-picker {
+  margin: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.ky-passage-picker legend { font-weight: 600; padding: 4px 6px 4px 0; }
+.ky-passage-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ky-passage-options button {
+  display: grid; gap: 2px; text-align: left; align-content: center;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 7px 10px;
+}
+.ky-passage-options button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.ky-passage-options small { color: var(--muted); }
+.ky-training-counts { font-variant-numeric: tabular-nums; }
